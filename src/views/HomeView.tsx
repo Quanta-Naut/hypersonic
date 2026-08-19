@@ -180,34 +180,63 @@ function TrackCard({
   onOpen: () => void;
 }) {
   return (
-    <button type="button" onClick={onOpen} className="group w-40 text-left sm:w-44">
-      <div className="relative overflow-hidden rounded-lg">
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group flex items-center gap-3 rounded-lg border border-edge bg-card p-2.5 text-left transition duration-200 hover:bg-hover"
+    >
+      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md">
         <Artwork
           art={entry.coverArt}
           alt={entry.title}
-          size={320}
-          className="aspect-square w-full object-cover transition duration-200 group-hover:brightness-90"
+          size={160}
+          className="h-full w-full object-cover transition duration-200 group-hover:brightness-90"
         />
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span
-            onClick={(e) => {
-              e.stopPropagation();
-              onPlay();
-            }}
-            className="flex h-10 w-10 scale-75 items-center justify-center rounded-full bg-accent text-[var(--accent-ink)] opacity-0 shadow-lg transition duration-200 group-hover:scale-100 group-hover:opacity-100"
-          >
-            <PlayIcon size={16} />
+        <span
+          onClick={(e) => {
+            e.stopPropagation();
+            onPlay();
+          }}
+          className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition duration-200 group-hover:opacity-100"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[var(--accent-ink)] shadow-lg">
+            <PlayIcon size={14} />
           </span>
+        </span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-semibold text-strong transition group-hover:text-accent">
+          {entry.title}
+        </div>
+        <div className="truncate text-xs text-mute">{entry.artist}</div>
+        <div className="mt-0.5 text-xs text-mute opacity-70">
+          {formatRelative(entry.playedAt)}
         </div>
       </div>
-      <div className="mt-2 truncate text-sm font-semibold text-strong transition group-hover:text-accent">
-        {entry.title}
-      </div>
-      <div className="truncate text-xs text-mute">{entry.artist}</div>
-      <div className="mt-0.5 text-xs text-mute opacity-70">
-        {formatRelative(entry.playedAt)}
-      </div>
     </button>
+  );
+}
+
+function TrackGrid({
+  entries,
+  onOpen,
+  onPlay,
+}: {
+  entries: HistoryEntry[];
+  onOpen: (e: HistoryEntry) => void;
+  onPlay: (e: HistoryEntry) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {entries.map((e) => (
+        <TrackCard
+          key={`${e.id}-${e.playedAt}`}
+          entry={e}
+          onPlay={() => onPlay(e)}
+          onOpen={() => onOpen(e)}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -323,20 +352,15 @@ export function HomeView() {
             title="Recently played"
             onSeeAll={() => navigate({ kind: "history" })}
           />
-          <div className="scroll-row">
-            {recent.slice(1).map((e) => (
-              <TrackCard
-                key={`${e.id}-${e.playedAt}`}
-                entry={e}
-                onPlay={() => play([entryToSong(e)])}
-                onOpen={() =>
-                  e.albumId
-                    ? navigate({ kind: "album", id: e.albumId })
-                    : undefined
-                }
-              />
-            ))}
-          </div>
+          <TrackGrid
+            entries={recent.slice(1, 10)}
+            onPlay={(e) => play([entryToSong(e)])}
+            onOpen={(e) =>
+              e.albumId
+                ? navigate({ kind: "album", id: e.albumId })
+                : undefined
+            }
+          />
         </>
       )}
 
