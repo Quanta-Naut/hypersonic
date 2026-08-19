@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useMemo } from "react";
 import type { Album, Song } from "@/api/subsonic";
 import { AlbumCard } from "@/components/AlbumCard";
 import { Artwork } from "@/components/Artwork";
@@ -7,11 +8,15 @@ import {
   HeartIcon,
   PauseIcon,
   PlayIcon,
+  SparklesIcon,
 } from "@/components/icons";
-import { AlbumGridSkeleton } from "@/components/States";
+import { SongList } from "@/components/SongList";
+import { AlbumGridSkeleton, ListSkeleton } from "@/components/States";
 import { usePlayAlbum } from "@/hooks/usePlayAlbum";
 import { formatRelative } from "@/lib/format";
 import { recentDistinct, type HistoryEntry } from "@/lib/history";
+import { enrichHistory } from "@/lib/recs/adapter";
+import { useRecs } from "@/lib/recs/useRecs";
 import { useAsync } from "@/lib/useAsync";
 import { useApp } from "@/state/AppContext";
 import { usePlayer } from "@/state/PlayerContext";
@@ -238,6 +243,26 @@ export function HomeView() {
   const random = useAsync(() => client!.getAlbumList2("random", 12), [client]);
   const favorites = useAsync(() => client!.getStarred2(), [client]);
   const genres = useAsync(() => client!.getGenres(), [client]);
+  const songPool = useAsync(() => client!.getRandomSongs(200), [client]);
+
+  const { events, metadata } = useMemo(
+    () => enrichHistory(undefined, songPool.data ?? []),
+    [songPool.data],
+  );
+  const recs = useRecs(events, metadata, { enabled: songPool.data != null });
+
+  // Resolve recommended itemIds into playable Song objects.
+  const recommendedSongs = useMemo(() => {
+    if (!songPool.data) return [];
+    const byId = new Map(songPool.data.map((s) => [s.id, s]));
+    const out: Song[] = [];
+    for (const item of recs.items) {
+      const s = byId.get(item.itemId);
+      if (s && !out.some((x) => x.id === s.id)) out.push(s);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [recs.items, songPool.data]);
 
   const recent = recentDistinct(10);
   const hero: HeroItem | null =
@@ -352,6 +377,33 @@ export function HomeView() {
             onOpen={(a) => navigate({ kind: "album", id: a.id })}
             onPlay={(a) => void playAlbum(a.id)}
           />
+        </>
+      )}
+
+      {recs.loading && (
+        <>
+          <SectionHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <SparklesIcon size={15} className="text-accent" />
+                Made for you
+              </span>
+            }
+          />
+          <ListSkeleton n={6} />
+        </>
+      )}
+      {!recs.loading && recommendedSongs.length > 0 && (
+        <>
+          <SectionHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <SparklesIcon size={15} className="text-accent" />
+                Made for you
+              </span>
+            }
+          />
+          <SongList songs={recommendedSongs} showCover />
         </>
       )}
 
