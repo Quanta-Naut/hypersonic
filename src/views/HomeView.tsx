@@ -1,17 +1,18 @@
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Album, Song } from "@/api/subsonic";
 import { AlbumCard } from "@/components/AlbumCard";
 import { Artwork } from "@/components/Artwork";
 import {
   ChevronRightIcon,
   HeartIcon,
+  ListIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
   ShuffleIcon,
   SparklesIcon,
 } from "@/components/icons";
-import { SongList } from "@/components/SongList";
 import { AlbumGridSkeleton } from "@/components/States";
 import { usePlayAlbum } from "@/hooks/usePlayAlbum";
 import { shuffle } from "@/lib/format";
@@ -21,6 +22,7 @@ import { useRecs } from "@/lib/recs/useRecs";
 import { useAsync } from "@/lib/useAsync";
 import { useApp } from "@/state/AppContext";
 import { usePlayer } from "@/state/PlayerContext";
+import { useToast } from "@/state/ToastContext";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -145,7 +147,7 @@ function HeroSkeleton() {
   );
 }
 
-/** "Made for you" playlist shown at the top of Home, replacing the hero. */
+/** "Made for you" playlist card shown at the top of Home. */
 function MadeForYouPanel({
   songs,
   onPlayAll,
@@ -155,37 +157,88 @@ function MadeForYouPanel({
   onPlayAll: () => void;
   onShuffle: () => void;
 }) {
+  const { client, navigate } = useApp();
+  const { toast } = useToast();
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const p = await client!.createPlaylist(
+        "Made for you",
+        "A custom playlist based on your listening habits.",
+        songs.map((s) => s.id),
+      );
+      toast("Playlist saved", "success");
+      navigate({ kind: "playlist", id: p.id });
+    } catch {
+      toast("Couldn't save the playlist", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="mt-6 overflow-hidden rounded-xl border border-edge">
-      <div className="relative bg-card p-6 sm:p-8">
-        <div className="absolute inset-0 bg-gradient-to-r from-accent/10 via-transparent to-transparent" />
-        <div className="relative flex items-center gap-6 sm:gap-8">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-edge bg-hover text-accent sm:h-24 sm:w-24">
-            <SparklesIcon size={36} />
-          </div>
-          <div className="min-w-0">
-            <div className="label mb-2 text-accent">Made for you</div>
-            <h2 className="truncate font-display text-2xl font-bold leading-tight tracking-tight text-strong sm:text-4xl">
-              Made for you
-            </h2>
-            <p className="mt-2 text-sm text-mute">
-              {songs.length} tracks picked from what you listen to most
-            </p>
-            <div className="mt-5 flex items-center gap-2">
-              <button type="button" className="btn btn-primary" onClick={onPlayAll}>
-                <PlayIcon size={16} />
-                Play
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={onShuffle}>
-                <ShuffleIcon size={16} />
-                Shuffle
-              </button>
-            </div>
-          </div>
+    <div className="group mt-6 flex items-center gap-4 rounded-xl border border-edge bg-card p-4 transition duration-200 hover:bg-hover sm:p-5">
+      <button
+        type="button"
+        onClick={onPlayAll}
+        className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-edge bg-hover text-accent transition group-hover:border-accent/40 sm:h-20 sm:w-20"
+        aria-label="Play Made for you"
+      >
+        <SparklesIcon size={28} className="transition group-hover:scale-110" />
+        <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition duration-200 group-hover:opacity-100">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-[var(--accent-ink)] shadow-lg">
+            <PlayIcon size={16} />
+          </span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={onPlayAll}
+        className="min-w-0 flex-1 text-left"
+        aria-label="Play Made for you"
+      >
+        <div className="label mb-1 text-accent">Made for you</div>
+        <div className="truncate font-display text-base font-bold tracking-tight text-strong transition group-hover:text-accent sm:text-lg">
+          Made for you
         </div>
-      </div>
-      <div className="border-t border-edge px-3 py-3">
-        <SongList songs={songs} showCover showAlbum />
+        <div className="mt-0.5 text-xs text-mute">
+          {songs.length} tracks · based on your listening
+        </div>
+      </button>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button type="button" className="btn btn-primary !px-3 !py-2 text-xs" onClick={onPlayAll}>
+          <PlayIcon size={14} />
+          Play
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost !px-3 !py-2 text-xs"
+          onClick={onShuffle}
+          aria-label="Shuffle Made for you"
+        >
+          <ShuffleIcon size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost !px-3 !py-2 text-xs"
+          onClick={() => void save()}
+          disabled={saving}
+          aria-label="Save Made for you as a playlist"
+        >
+          {saving ? (
+            <ListIcon size={14} />
+          ) : (
+            <>
+              <PlusIcon size={14} />
+              Save
+            </>
+          )}
+        </button>
       </div>
     </div>
   );
