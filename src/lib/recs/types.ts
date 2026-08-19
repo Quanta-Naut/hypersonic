@@ -85,6 +85,7 @@ export type WorkerRequest =
       factors: number;
       regularization: number;
       id: number;
+      shardTag?: string;
     }
   | {
       kind: "als-item-shard";
@@ -95,6 +96,7 @@ export type WorkerRequest =
       factors: number;
       regularization: number;
       id: number;
+      shardTag?: string;
     };
 
 export type WorkerResponse =

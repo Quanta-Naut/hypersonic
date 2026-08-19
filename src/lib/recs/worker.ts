@@ -15,13 +15,16 @@ const ctx = self as unknown as Worker;
 
 ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
+  const t0 = performance.now();
   try {
     if (msg.kind === "als-user-shard") {
       const updates = solveUserShard(msg.userData, msg.y, msg.yty, msg.userShard, msg.factors, msg.regularization);
+      console.debug(`[recs:worker] user shard ${msg.shardTag ?? ""}#${msg.id}: ${msg.userShard.length} users in ${(performance.now() - t0).toFixed(1)}ms`);
       const payload: WorkerResponse = { kind: "als-user-result", id: msg.id, updates: [...updates.entries()] };
       (ctx as unknown as { postMessage: (m: WorkerResponse) => void }).postMessage(payload);
     } else if (msg.kind === "als-item-shard") {
       const updates = solveItemShard(msg.itemData, msg.x, msg.xtx, msg.itemShard, msg.factors, msg.regularization);
+      console.debug(`[recs:worker] item shard ${msg.shardTag ?? ""}#${msg.id}: ${msg.itemShard.length} items in ${(performance.now() - t0).toFixed(1)}ms`);
       const payload: WorkerResponse = { kind: "als-item-result", id: msg.id, updates: [...updates.entries()] };
       (ctx as unknown as { postMessage: (m: WorkerResponse) => void }).postMessage(payload);
     } else {

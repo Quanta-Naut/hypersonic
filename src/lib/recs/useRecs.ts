@@ -70,19 +70,23 @@ export function useRecs(
   useEffect(() => {
     if (opts.enabled === false) return;
     if (events.length < 3) {
+      console.debug(`[recs] skipping fit: only ${events.length} event(s)`);
       setModel(null);
       return;
     }
     let cancelled = false;
     setLoading(true);
+    console.debug(`[recs] training with ${events.length} events, ${metadata.length} metadata items…`);
     getClient()
       .fit(events, metadata)
       .then((m) => {
         if (cancelled) return;
         setModel(m);
         cacheModel(m);
+        console.debug(`[recs] model ready: ${Object.keys(m.itemFactors).length} item factors, cached`);
       })
-      .catch(() => {
+      .catch((e) => {
+        console.warn(`[recs] training failed:`, e);
         if (!cancelled) setModel(null);
       })
       .finally(() => {

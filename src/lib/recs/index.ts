@@ -114,13 +114,19 @@ export class RecsClient {
    */
   async fit(events: RecEvent[], metadata: RecMetadata[], options: FitOptions = {}): Promise<RecModel> {
     const gapMs = (options.sessionGapMinutes ?? 30) * 60_000;
+    const started = performance.now();
+    console.debug(`[recs] fit start: ${events.length} events, ${metadata.length} metadata items, concurrency=${this.opts.concurrency}`);
 
     if (!this.canUseWorkers() || events.length < 10) {
       // Small data or no worker support: single-threaded path is instant.
-      return buildModel(events, metadata, options);
+      const path = this.canUseWorkers() ? "single-threaded (events < 10)" : "single-threaded (no worker support)";
+      const model = buildModel(events, metadata, options);
+      console.debug(`[recs] fit done (${path}) in ${(performance.now() - started).toFixed(1)}ms → ${model.totalEvents} events, ${Object.keys(model.itemFactors).length} item factors`);
+      return model;
     }
 
     const { userData, itemData, nUsers, nItems, indexItem } = await this.buildInteractionDataInWorker(events, gapMs);
+    console.debug(`[recs] built interaction data: ${nUsers} sessions × ${nItems} items`);
 
     const factors = 32;
     const regularization = 0.1;
@@ -144,8 +150,10 @@ export class RecsClient {
 
     const pool = this.spawnPool(this.opts.concurrency);
     this.pool = pool;
+    console.debug(`[recs] spawned worker pool: ${pool.length} workers × ${iterations} ALS iterations`);
     try {
       for (let it = 0; it < iterations; it++) {
+        const iterStart = performance.now();
         const YtY = this.matMulSquare(this.transpose(Y), Y);
         const userShards = this.shard(Array.from({ length: nUsers }, (_, i) => i), pool.length);
         const userResults = await Promise.all(
@@ -161,6 +169,7 @@ export class RecsClient {
                 factors,
                 regularization,
                 id: entry.nextId++,
+                shardTag: `w${i}`,
               },
               { id: entry.nextId - 1 },
             ),
@@ -185,6 +194,7 @@ export class RecsClient {
                 factors,
                 regularization,
                 id: entry.nextId++,
+                shardTag: `w${i}`,
               },
               { id: entry.nextId - 1 },
             ),
@@ -193,9 +203,11 @@ export class RecsClient {
         for (const result of itemResults) {
           for (const [i, v] of result) Y[i] = v;
         }
+        console.debug(`[recs] iteration ${it + 1}/${iterations} done in ${(performance.now() - iterStart).toFixed(1)}ms`);
       }
     } finally {
       this.closePool();
+      console.debug(`[recs] closed worker pool`);
     }
 
     // Build the rest of the model the same way buildModel does.
@@ -221,6 +233,7 @@ export class RecsClient {
       factors,
       totalEvents: events.length,
     };
+    console.debug(`[recs] fit done (worker pool) in ${(performance.now() - started).toFixed(1)}ms → ${model.totalEvents} events, ${Object.keys(model.itemFactors).length} item factors`);
     return model;
   }
 
