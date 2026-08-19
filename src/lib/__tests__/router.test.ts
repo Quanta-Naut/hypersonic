@@ -33,6 +33,7 @@ describe("parseHash", () => {
     expect(parseHash("#/favorites")).toEqual({ kind: "favorites" });
     expect(parseHash("#/history")).toEqual({ kind: "history" });
     expect(parseHash("#/recently-added")).toEqual({ kind: "recently-added" });
+    expect(parseHash("#/made-for-you")).toEqual({ kind: "made-for-you" });
     expect(parseHash("#/settings")).toEqual({ kind: "settings" });
   });
 });
@@ -42,6 +43,7 @@ describe("viewToHash", () => {
     expect(viewToHash({ kind: "album", id: "a b" })).toBe("/albums/a%20b");
     expect(viewToHash({ kind: "artist", id: "x" })).toBe("/artists/x");
     expect(viewToHash({ kind: "playlist", id: "p" })).toBe("/playlists/p");
+    expect(viewToHash({ kind: "made-for-you" })).toBe("/made-for-you");
   });
 
   it("round-trips search queries", () => {

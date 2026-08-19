@@ -41,6 +41,8 @@ function getClient(): RecsClient {
   return client;
 }
 
+export const MIN_EVENTS_FOR_TRAINING = 20;
+
 export interface UseRecsResult {
   /** Top-N track recommendations (itemIds + scores). */
   items: RecRecommendation[];
@@ -69,8 +71,8 @@ export function useRecs(
 
   useEffect(() => {
     if (opts.enabled === false) return;
-    if (events.length < 3) {
-      console.debug(`[recs] skipping fit: only ${events.length} event(s)`);
+    if (events.length <= MIN_EVENTS_FOR_TRAINING) {
+      console.debug(`[recs] skipping fit: need more than ${MIN_EVENTS_FOR_TRAINING} events, got ${events.length}`);
       setModel(null);
       return;
     }
@@ -100,7 +102,7 @@ export function useRecs(
 
   const items = useMemo(() => {
     if (!model) return [];
-    return getClient().recommend(model, events, metadata, { n: 12, excludeAllTimeSeen: true });
+    return getClient().recommend(model, events, metadata, { n: 20, excludeAllTimeSeen: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, events, metadata]);
 

@@ -15,6 +15,7 @@ import { FavoritesView } from "@/views/FavoritesView";
 import { HistoryView } from "@/views/HistoryView";
 import { HomeView } from "@/views/HomeView";
 import { LibraryView } from "@/views/LibraryView";
+import { MadeForYouView } from "@/views/MadeForYouView";
 import { PlaylistView } from "@/views/PlaylistView";
 import { PlaylistsView } from "@/views/PlaylistsView";
 import { RecentlyAddedView } from "@/views/RecentlyAddedView";
@@ -39,6 +40,8 @@ function ViewRouter() {
       return <PlaylistsView />;
     case "playlist":
       return <PlaylistView key={view.id} id={view.id} />;
+    case "made-for-you":
+      return <MadeForYouView />;
     case "favorites":
       return <FavoritesView />;
     case "history":

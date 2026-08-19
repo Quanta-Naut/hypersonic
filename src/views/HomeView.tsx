@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { Album, Song } from "@/api/subsonic";
 import { AlbumCard } from "@/components/AlbumCard";
 import { Artwork } from "@/components/Artwork";
@@ -13,12 +13,12 @@ import {
   ShuffleIcon,
   SparklesIcon,
 } from "@/components/icons";
+import { PlaylistArt } from "@/components/PlaylistArt";
 import { AlbumGridSkeleton } from "@/components/States";
 import { usePlayAlbum } from "@/hooks/usePlayAlbum";
 import { shuffle } from "@/lib/format";
-import { recentDistinct, type HistoryEntry } from "@/lib/history";
-import { enrichHistory } from "@/lib/recs/adapter";
-import { useRecs } from "@/lib/recs/useRecs";
+import { loadHistory, recentDistinct, type HistoryEntry } from "@/lib/history";
+import { useMadeForYou, saveMadeForYouPlaylist } from "@/lib/recs/useMadeForYou";
 import { useAsync } from "@/lib/useAsync";
 import { useApp } from "@/state/AppContext";
 import { usePlayer } from "@/state/PlayerContext";
@@ -147,30 +147,29 @@ function HeroSkeleton() {
   );
 }
 
-/** "Made for you" playlist card shown at the top of Home. */
-function MadeForYouPanel({
+
+/** "Made for you" playlist hero shown at the top of Home when recommendations are ready. */
+function MadeForYouHero({
   songs,
   onPlayAll,
   onShuffle,
+  onOpen,
 }: {
   songs: Song[];
   onPlayAll: () => void;
   onShuffle: () => void;
+  onOpen: () => void;
 }) {
   const { client, navigate } = useApp();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (saving) return;
+    if (saving || songs.length === 0) return;
     setSaving(true);
     try {
-      const p = await client!.createPlaylist(
-        "Made for you",
-        "A custom playlist based on your listening habits.",
-        songs.map((s) => s.id),
-      );
-      toast("Playlist saved", "success");
+      const p = await saveMadeForYouPlaylist(client!, songs);
+      toast(p.name === "Made for you" ? "Playlist updated" : "Playlist saved", "success");
       navigate({ kind: "playlist", id: p.id });
     } catch {
       toast("Couldn't save the playlist", "error");
@@ -179,66 +178,69 @@ function MadeForYouPanel({
     }
   };
 
+  const bgCover = songs[0]?.coverArt;
+
   return (
-    <div className="group mt-6 flex items-center gap-4 rounded-xl border border-edge bg-card p-4 transition duration-200 hover:bg-hover sm:p-5">
-      <button
-        type="button"
-        onClick={onPlayAll}
-        className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-edge bg-hover text-accent transition group-hover:border-accent/40 sm:h-20 sm:w-20"
-        aria-label="Play Made for you"
-      >
-        <SparklesIcon size={28} className="transition group-hover:scale-110" />
-        <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition duration-200 group-hover:opacity-100">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-[var(--accent-ink)] shadow-lg">
-            <PlayIcon size={16} />
-          </span>
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={onPlayAll}
-        className="min-w-0 flex-1 text-left"
-        aria-label="Play Made for you"
-      >
-        <div className="label mb-1 text-accent">Made for you</div>
-        <div className="truncate font-display text-base font-bold tracking-tight text-strong transition group-hover:text-accent sm:text-lg">
-          Made for you
+    <div className="relative mt-6 overflow-hidden rounded-xl border border-edge">
+      {bgCover && (
+        <Artwork
+          art={bgCover}
+          alt=""
+          size={800}
+          className="absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-2xl"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--surface-card))] via-[rgb(var(--surface-card))/90] to-[rgb(var(--surface-card))/60]" />
+      <div className="relative flex items-center gap-6 p-6 sm:gap-8 sm:p-10">
+        <PlaylistArt
+          songs={songs}
+          size="xl"
+          className="aspect-square w-28 shrink-0 rounded-lg object-cover shadow-2xl sm:w-36 lg:w-44"
+        />
+        <div className="min-w-0">
+          <div className="label mb-2 text-accent">Made for you</div>
+          <h2 className="truncate font-display text-2xl font-bold leading-tight tracking-tight text-strong sm:text-4xl">
+            Made for you
+          </h2>
+          <p className="mt-2 truncate text-sm text-mute">
+            {songs.length} tracks picked from your listening habits
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-2">
+            <button type="button" className="btn btn-primary" onClick={onPlayAll}>
+              <PlayIcon size={16} />
+              Play
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onShuffle}
+              aria-label="Shuffle Made for you"
+            >
+              <ShuffleIcon size={16} />
+              Shuffle
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={onOpen}>
+              <SparklesIcon size={16} />
+              Open playlist
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => void save()}
+              disabled={saving}
+              aria-label="Save Made for you as a playlist"
+            >
+              {saving ? (
+                <ListIcon size={16} />
+              ) : (
+                <>
+                  <PlusIcon size={16} />
+                  Save
+                </>
+              )}
+            </button>
+          </div>
         </div>
-        <div className="mt-0.5 text-xs text-mute">
-          {songs.length} tracks · based on your listening
-        </div>
-      </button>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        <button type="button" className="btn btn-primary !px-3 !py-2 text-xs" onClick={onPlayAll}>
-          <PlayIcon size={14} />
-          Play
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost !px-3 !py-2 text-xs"
-          onClick={onShuffle}
-          aria-label="Shuffle Made for you"
-        >
-          <ShuffleIcon size={14} />
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost !px-3 !py-2 text-xs"
-          onClick={() => void save()}
-          disabled={saving}
-          aria-label="Save Made for you as a playlist"
-        >
-          {saving ? (
-            <ListIcon size={14} />
-          ) : (
-            <>
-              <PlusIcon size={14} />
-              Save
-            </>
-          )}
-        </button>
       </div>
     </div>
   );
@@ -369,27 +371,13 @@ export function HomeView() {
   const random = useAsync(() => client!.getAlbumList2("random", 12), [client]);
   const favorites = useAsync(() => client!.getStarred2(), [client]);
   const genres = useAsync(() => client!.getGenres(), [client]);
-  const songPool = useAsync(() => client!.getRandomSongs(200), [client]);
-
-  const { events, metadata } = useMemo(
-    () => enrichHistory(undefined, songPool.data ?? []),
-    [songPool.data],
-  );
-  const recs = useRecs(events, metadata, { enabled: songPool.data != null });
-
-  // Resolve recommended itemIds into playable Song objects.
-  const recommendedSongs = useMemo(() => {
-    if (!songPool.data) return [];
-    const byId = new Map(songPool.data.map((s) => [s.id, s]));
-    const out: Song[] = [];
-    for (const item of recs.items) {
-      const s = byId.get(item.itemId);
-      if (s && !out.some((x) => x.id === s.id)) out.push(s);
-    }
-    return out;
-  }, [recs.items, songPool.data]);
+  const { songs: recommendedSongs, loading: recsLoading } = useMadeForYou();
 
   const recent = recentDistinct(10);
+  const totalHistory = loadHistory();
+  const hasHistory = totalHistory.length > 0 || !!current;
+  const hasRecs = recommendedSongs.length > 0;
+
   const hero: HeroItem | null =
     current ?? (recent[0] ? entryToSong(recent[0]) : null);
   const heroLive = !!current;
@@ -408,13 +396,16 @@ export function HomeView() {
         <p className="mt-1 text-sm text-mute">Your library, ready when you are.</p>
       </div>
 
-      {!recs.loading && recommendedSongs.length > 0 ? (
-        <MadeForYouPanel
+      {hasRecs ? (
+        <MadeForYouHero
           songs={recommendedSongs}
           onPlayAll={() => play(recommendedSongs)}
           onShuffle={() => play(shuffle(recommendedSongs))}
+          onOpen={() => navigate({ kind: "made-for-you" })}
         />
-      ) : hero ? (
+      ) : recsLoading ? (
+        <HeroSkeleton />
+      ) : hasHistory && hero ? (
         <Hero
           item={hero}
           label={heroLive ? (playing ? "Now playing" : "Paused") : "Continue listening"}
@@ -429,26 +420,27 @@ export function HomeView() {
             hero.albumId ? () => navigate({ kind: "album", id: hero.albumId! }) : undefined
           }
         />
-      ) : newest.loading ? (
-        <HeroSkeleton />
-      ) : newest.data?.[0] ? (
-        <Hero
-          item={{
-            id: newest.data[0].id,
-            title: newest.data[0].name,
-            artist: newest.data[0].artist,
-            albumId: newest.data[0].id,
-            coverArt: newest.data[0].coverArt,
-          }}
-          label="New release"
-          onPlay={() => void playAlbum(newest.data![0].id)}
-          onOpenAlbum={() =>
-            navigate({ kind: "album", id: newest.data![0].id })
-          }
-        />
       ) : null}
 
-      {recent.length > 1 && (
+      {hasRecs && recent.length > 0 && (
+        <>
+          <SectionHeader
+            title="Recently played"
+            onSeeAll={() => navigate({ kind: "history" })}
+          />
+          <TrackGrid
+            entries={recent.slice(0, 9)}
+            onPlay={(e) => play([entryToSong(e)])}
+            onOpen={(e) =>
+              e.albumId
+                ? navigate({ kind: "album", id: e.albumId })
+                : undefined
+            }
+          />
+        </>
+      )}
+
+      {!hasRecs && hasHistory && recent.length > 1 && (
         <>
           <SectionHeader
             title="Recently played"
