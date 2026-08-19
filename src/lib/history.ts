@@ -18,6 +18,8 @@ export interface HistoryEntry {
   coverArt?: string;
   duration?: number;
   playedAt: number;
+  /** How much (0..1) of the track was actually listened to. */
+  listenFraction?: number;
 }
 
 const KEY = "hypersonic:history";
@@ -67,6 +69,23 @@ export function recordPlay(song: Song): HistoryEntry[] {
   const trimmed = list.slice(0, MAX);
   save(trimmed);
   return trimmed;
+}
+
+/**
+ * Record how much of `songId` the user has listened to (0..1), keeping the
+ * highest fraction seen. Used to filter training events to tracks the user
+ * actually listened to past the halfway point.
+ */
+export function recordListenFraction(id: string, fraction: number): HistoryEntry[] {
+  if (!Number.isFinite(fraction) || fraction <= 0) return loadHistory();
+  const list = loadHistory();
+  const idx = list.findIndex((e) => e.id === id);
+  if (idx === -1) return list;
+  const prev = list[idx].listenFraction ?? 0;
+  if (fraction <= prev) return list;
+  list[idx] = { ...list[idx], listenFraction: Math.min(1, fraction) };
+  save(list);
+  return list;
 }
 
 /** The most-recently-played distinct tracks, for "Continue listening". */

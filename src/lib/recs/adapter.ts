@@ -8,13 +8,21 @@ import type { Album, Song } from "@/api/subsonic";
 import { loadHistory, type HistoryEntry } from "@/lib/history";
 import type { RecEvent, RecMetadata } from "./types";
 
-/** Turn local play history into engine events. */
+/**
+ * Turn local play history into engine events.
+ *
+ * Only tracks the user actually listened to (more than half their length) are
+ * used for training — songs that were skipped early are excluded so they
+ * don't bias recommendations.
+ */
 export function historyToEvents(entries: HistoryEntry[] = loadHistory()): RecEvent[] {
-  return entries.map((e) => ({
-    itemId: e.id,
-    eventType: "play" as const,
-    timestamp: e.playedAt,
-  }));
+  return entries
+    .filter((e) => (e.listenFraction ?? 1) > 0.5)
+    .map((e) => ({
+      itemId: e.id,
+      eventType: "play" as const,
+      timestamp: e.playedAt,
+    }));
 }
 
 /** Build metadata for the engine from songs we already have in memory. */

@@ -21,6 +21,22 @@ describe("recs adapter", () => {
     expect(events[0]).toEqual({ itemId: "a1", eventType: "play", timestamp: 1000 });
   });
 
+  it("historyToEvents excludes tracks listened to at most half", () => {
+    const listened = [
+      { ...history[0], listenFraction: 0.9 },
+      { ...history[1], listenFraction: 0.5 },
+      { ...history[2], listenFraction: 0.1 },
+    ];
+    const events = historyToEvents(listened);
+    expect(events.map((e) => e.itemId)).toEqual(["a1"]);
+  });
+
+  it("historyToEvents includes entries without a recorded fraction", () => {
+    const mixed = [{ ...history[0] }, { ...history[1], listenFraction: 0.4 }];
+    const events = historyToEvents(mixed);
+    expect(events.map((e) => e.itemId)).toEqual(["a1"]);
+  });
+
   it("songsToMetadata includes genre/year/tags", () => {
     const m = songsToMetadata(songs);
     expect(m).toHaveLength(2);

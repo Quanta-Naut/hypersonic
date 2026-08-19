@@ -286,7 +286,6 @@ export function PlaylistView({ id }: { id: string }) {
                 >
                   <ChevronUpIcon size={14} />
                 </button>
-                <span className="font-display text-xs tabular-nums text-mute">{i + 1}</span>
                 <button
                   type="button"
                   aria-label="Move down"

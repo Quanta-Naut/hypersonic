@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Song } from "@/api/subsonic";
-import { recordPlay } from "@/lib/history";
+import { recordListenFraction, recordPlay } from "@/lib/history";
 import { prefetchLyrics } from "@/lib/lyrics";
 import { useApp } from "@/state/AppContext";
 
@@ -99,6 +99,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const originalQueueRef = useRef<Song[]>([]);
   /** Position restore for the *next* loaded track. */
   const pendingSeekRef = useRef<number | null>(null);
+  /** The track id that was last loaded (to record its listen fraction on switch). */
+  const lastTrackIdRef = useRef<string | null>(null);
 
   const current = index >= 0 && index < queue.length ? queue[index] : null;
 
@@ -300,6 +302,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const el = audioRef.current;
     if (!el || !client) return;
+    // Record how much of the *previous* track was listened to before switching.
+    const outgoingId = lastTrackIdRef.current;
+    if (outgoingId && outgoingId !== current?.id) {
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        recordListenFraction(outgoingId, el.currentTime / el.duration);
+      }
+    }
+    lastTrackIdRef.current = current?.id ?? null;
     if (!current) {
       el.pause();
       el.removeAttribute("src");
@@ -337,6 +347,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (id) {
         try {
           localStorage.setItem(POS_KEY(id), String(el.currentTime));
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            recordListenFraction(id, el.currentTime / el.duration);
+          }
         } catch {
           // ignore
         }
@@ -365,6 +378,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (id) {
         try {
           localStorage.setItem(POS_KEY(id), String(el.currentTime));
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            recordListenFraction(id, el.currentTime / el.duration);
+          }
         } catch {
           // ignore
         }
@@ -390,6 +406,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const song = q[i];
     if (song) {
       client?.scrobble(song.id, true).catch(() => {});
+      recordListenFraction(song.id, 1);
       try {
         localStorage.removeItem(POS_KEY(song.id));
       } catch {

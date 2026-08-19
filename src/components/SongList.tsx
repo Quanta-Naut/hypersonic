@@ -21,7 +21,7 @@ function buildColumns(
   showArtist: boolean,
   showAlbum: boolean,
 ): string {
-  const cols = ["2.25rem"];
+  const cols = ["2rem"];
   if (showCover) cols.push("2.5rem");
   cols.push("minmax(0, 1fr)");
   if (showArtist) cols.push("minmax(0, 0.7fr)");
@@ -95,7 +95,7 @@ export function SongList({
           className="grid items-center gap-3 border-b border-edge px-3 pb-2"
           style={{ gridTemplateColumns: columns }}
         >
-          <span className="label text-center">#</span>
+          <span />
           {showCover && <span />}
           <span className="label">Title</span>
           {showArtist && <span className="label">Artist</span>}
@@ -123,17 +123,14 @@ export function SongList({
               style={{ gridTemplateColumns: columns }}
             >
               <div className="relative flex items-center justify-center">
-                <span
-                  className={`text-sm tabular-nums transition group-hover:opacity-0 ${
-                    isCurrent ? "font-medium text-accent" : "text-mute"
-                  }`}
-                >
-                  {song.track ?? i + 1}
-                </span>
-                <PlayIcon
-                  size={15}
-                  className="absolute text-accent opacity-0 group-hover:opacity-100"
-                />
+                {isCurrent ? (
+                  <PlayIcon size={15} className="text-accent" />
+                ) : (
+                  <PlayIcon
+                    size={15}
+                    className="text-accent opacity-0 group-hover:opacity-100"
+                  />
+                )}
               </div>
 
               {showCover && (

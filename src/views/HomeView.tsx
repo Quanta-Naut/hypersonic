@@ -8,12 +8,13 @@ import {
   HeartIcon,
   PauseIcon,
   PlayIcon,
+  ShuffleIcon,
   SparklesIcon,
 } from "@/components/icons";
 import { SongList } from "@/components/SongList";
-import { AlbumGridSkeleton, ListSkeleton } from "@/components/States";
+import { AlbumGridSkeleton } from "@/components/States";
 import { usePlayAlbum } from "@/hooks/usePlayAlbum";
-import { formatRelative } from "@/lib/format";
+import { shuffle } from "@/lib/format";
 import { recentDistinct, type HistoryEntry } from "@/lib/history";
 import { enrichHistory } from "@/lib/recs/adapter";
 import { useRecs } from "@/lib/recs/useRecs";
@@ -144,6 +145,52 @@ function HeroSkeleton() {
   );
 }
 
+/** "Made for you" playlist shown at the top of Home, replacing the hero. */
+function MadeForYouPanel({
+  songs,
+  onPlayAll,
+  onShuffle,
+}: {
+  songs: Song[];
+  onPlayAll: () => void;
+  onShuffle: () => void;
+}) {
+  return (
+    <div className="mt-6 overflow-hidden rounded-xl border border-edge">
+      <div className="relative bg-card p-6 sm:p-8">
+        <div className="absolute inset-0 bg-gradient-to-r from-accent/10 via-transparent to-transparent" />
+        <div className="relative flex items-center gap-6 sm:gap-8">
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-edge bg-hover text-accent sm:h-24 sm:w-24">
+            <SparklesIcon size={36} />
+          </div>
+          <div className="min-w-0">
+            <div className="label mb-2 text-accent">Made for you</div>
+            <h2 className="truncate font-display text-2xl font-bold leading-tight tracking-tight text-strong sm:text-4xl">
+              Made for you
+            </h2>
+            <p className="mt-2 text-sm text-mute">
+              {songs.length} tracks picked from what you listen to most
+            </p>
+            <div className="mt-5 flex items-center gap-2">
+              <button type="button" className="btn btn-primary" onClick={onPlayAll}>
+                <PlayIcon size={16} />
+                Play
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={onShuffle}>
+                <ShuffleIcon size={16} />
+                Shuffle
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="border-t border-edge px-3 py-3">
+        <SongList songs={songs} showCover showAlbum />
+      </div>
+    </div>
+  );
+}
+
 function SectionHeader({
   title,
   onSeeAll,
@@ -209,9 +256,6 @@ function TrackCard({
           {entry.title}
         </div>
         <div className="truncate text-xs text-mute">{entry.artist}</div>
-        <div className="mt-0.5 text-xs text-mute opacity-70">
-          {formatRelative(entry.playedAt)}
-        </div>
       </div>
     </button>
   );
@@ -288,7 +332,6 @@ export function HomeView() {
     for (const item of recs.items) {
       const s = byId.get(item.itemId);
       if (s && !out.some((x) => x.id === s.id)) out.push(s);
-      if (out.length >= 8) break;
     }
     return out;
   }, [recs.items, songPool.data]);
@@ -312,7 +355,13 @@ export function HomeView() {
         <p className="mt-1 text-sm text-mute">Your library, ready when you are.</p>
       </div>
 
-      {hero ? (
+      {!recs.loading && recommendedSongs.length > 0 ? (
+        <MadeForYouPanel
+          songs={recommendedSongs}
+          onPlayAll={() => play(recommendedSongs)}
+          onShuffle={() => play(shuffle(recommendedSongs))}
+        />
+      ) : hero ? (
         <Hero
           item={hero}
           label={heroLive ? (playing ? "Now playing" : "Paused") : "Continue listening"}
@@ -401,33 +450,6 @@ export function HomeView() {
             onOpen={(a) => navigate({ kind: "album", id: a.id })}
             onPlay={(a) => void playAlbum(a.id)}
           />
-        </>
-      )}
-
-      {recs.loading && (
-        <>
-          <SectionHeader
-            title={
-              <span className="inline-flex items-center gap-1.5">
-                <SparklesIcon size={15} className="text-accent" />
-                Made for you
-              </span>
-            }
-          />
-          <ListSkeleton n={6} />
-        </>
-      )}
-      {!recs.loading && recommendedSongs.length > 0 && (
-        <>
-          <SectionHeader
-            title={
-              <span className="inline-flex items-center gap-1.5">
-                <SparklesIcon size={15} className="text-accent" />
-                Made for you
-              </span>
-            }
-          />
-          <SongList songs={recommendedSongs} showCover />
         </>
       )}
 

@@ -3,6 +3,7 @@ import {
   clearHistory,
   loadHistory,
   recentDistinct,
+  recordListenFraction,
   recordPlay,
 } from "@/lib/history";
 
@@ -64,5 +65,23 @@ describe("history", () => {
   it("tolerates corrupt storage", () => {
     localStorage.setItem("hypersonic:history", "{not json");
     expect(loadHistory()).toEqual([]);
+  });
+
+  it("recordListenFraction keeps the highest fraction seen", () => {
+    recordPlay(song("a"));
+    recordListenFraction("a", 0.4);
+    expect(loadHistory()[0].listenFraction).toBe(0.4);
+    recordListenFraction("a", 0.7);
+    expect(loadHistory()[0].listenFraction).toBe(0.7);
+    recordListenFraction("a", 0.2);
+    expect(loadHistory()[0].listenFraction).toBe(0.7);
+  });
+
+  it("recordListenFraction ignores invalid fractions and unknown ids", () => {
+    recordPlay(song("a"));
+    recordListenFraction("a", -1);
+    expect(loadHistory()[0].listenFraction).toBeUndefined();
+    recordListenFraction("does-not-exist", 0.9);
+    expect(loadHistory()).toHaveLength(1);
   });
 });
