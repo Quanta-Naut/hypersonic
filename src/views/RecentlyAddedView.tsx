@@ -24,7 +24,7 @@ export function RecentlyAddedView() {
   );
 
   return (
-    <div className="p-6 pb-10">
+    <div className="p-4 pb-10 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="page-title">Recently Added</h1>
         <div className="flex items-center gap-2">

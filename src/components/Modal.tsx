@@ -25,7 +25,7 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -37,8 +37,8 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
         onClick={onClose}
       />
       <div
-        className={`relative max-h-[85vh] w-full overflow-hidden rounded-xl border border-edge bg-card shadow-2xl ${
-          wide ? "max-w-2xl" : "max-w-md"
+        className={`pop-in relative max-h-[92vh] w-full overflow-hidden rounded-t-xl border border-edge bg-card shadow-2xl sm:max-h-[85vh] sm:rounded-xl ${
+          wide ? "sm:max-w-2xl" : "sm:max-w-md"
         }`}
       >
         {title && (
@@ -49,7 +49,7 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
             </button>
           </div>
         )}
-        <div className="max-h-[72vh] overflow-y-auto">{children}</div>
+        <div className="max-h-[calc(92vh-3.25rem)] overflow-y-auto pb-safe sm:max-h-[72vh]">{children}</div>
       </div>
     </div>,
     document.body,

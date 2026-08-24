@@ -18,7 +18,7 @@ export function ArtistView({ id }: { id: string }) {
   const artist = data;
 
   return (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-accent/15 text-accent">
         <UsersIcon size={32} />
       </div>

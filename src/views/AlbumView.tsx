@@ -20,7 +20,7 @@ export function AlbumView({ id }: { id: string }) {
   const album = data;
 
   return (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
       <div className="flex flex-col gap-6 sm:flex-row">
         <Artwork
           art={album.coverArt}

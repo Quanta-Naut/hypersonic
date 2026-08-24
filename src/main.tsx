@@ -23,3 +23,16 @@ createRoot(document.getElementById('root')!).render(
     </AppProvider>
   </StrictMode>,
 )
+
+// PWA: register the install/offline service worker. Kept last and
+// failure-tolerant — the app works fine without it (e.g. in tests).
+const swEligible =
+  'serviceWorker' in navigator &&
+  (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname));
+if (swEligible) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // no SW support context (dev tooling, file://) — ignore
+    })
+  })
+}

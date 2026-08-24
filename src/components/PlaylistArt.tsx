@@ -1,12 +1,17 @@
 import { useMemo } from "react";
 import type { Song } from "@/api/subsonic";
 import { Artwork } from "@/components/Artwork";
+import { GenerativeArt } from "@/components/GenerativeArt";
 import { SparklesIcon } from "@/components/icons";
+import type { ArtStyle } from "@/lib/artwork/generative";
 
 export interface PlaylistArtProps {
   songs: Song[];
-  size?: "md" | "lg" | "xl";
+  /** "card" fills its container width (1:1) for grid tiles. */
+  size?: "md" | "lg" | "xl" | "card";
   className?: string;
+  /** When set (and the mix has songs), renders generated artwork instead of the collage. */
+  generative?: { seed: string; style: ArtStyle };
 }
 
 /**
@@ -69,15 +74,31 @@ export function getPlaylistCovers(songs: Song[], max = 4): string[] {
  * Playlist artwork: a 2x2 collage of up to 4 unique artists / album covers,
  * falling back to a tasteful accent tile when there isn't enough artwork to fill it.
  */
-export function PlaylistArt({ songs, size = "md", className = "" }: PlaylistArtProps) {
+export function PlaylistArt({ songs, size = "md", className = "", generative }: PlaylistArtProps) {
   const covers = useMemo(() => getPlaylistCovers(songs, 4), [songs]);
 
   const box =
-    size === "xl"
-      ? "h-28 w-28 sm:h-36 sm:w-36 lg:h-44 lg:w-44"
-      : size === "lg"
-        ? "h-28 w-28 sm:h-36 sm:w-36"
-        : "h-16 w-16 sm:h-20 sm:w-20";
+    size === "card"
+      ? "aspect-square w-full"
+      : size === "xl"
+        ? "h-28 w-28 sm:h-36 sm:w-36 lg:h-44 lg:w-44"
+        : size === "lg"
+          ? "h-28 w-28 sm:h-36 sm:w-36"
+          : "h-16 w-16 sm:h-20 sm:w-20";
+
+  const iconSize = size === "xl" ? 48 : size === "lg" || size === "card" ? 40 : 26;
+
+  if (generative && songs.length > 0) {
+    return (
+      <div
+        className={`overflow-hidden rounded-lg border border-edge ${box} ${className}`}
+        role="img"
+        aria-label="Playlist artwork"
+      >
+        <GenerativeArt seed={generative.seed} style={generative.style} className="h-full w-full" />
+      </div>
+    );
+  }
 
   if (covers.length === 0) {
     return (
@@ -86,7 +107,7 @@ export function PlaylistArt({ songs, size = "md", className = "" }: PlaylistArtP
         role="img"
         aria-label="Playlist artwork"
       >
-        <SparklesIcon size={size === "xl" ? 48 : size === "lg" ? 40 : 26} />
+        <SparklesIcon size={iconSize} />
       </div>
     );
   }
@@ -109,13 +130,13 @@ export function PlaylistArt({ songs, size = "md", className = "" }: PlaylistArtP
           key={`${c}-${i}`}
           art={c}
           alt=""
-          size={size === "xl" ? 240 : 160}
+          size={size === "xl" || size === "card" ? 240 : 160}
           className="h-full w-full object-cover"
         />
       ))}
       {covers.length === 3 && (
         <div className="flex items-center justify-center bg-hover">
-          <SparklesIcon size={size === "xl" ? 24 : 18} className="opacity-60" />
+          <SparklesIcon size={iconSize - 16} className="opacity-60" />
         </div>
       )}
     </div>

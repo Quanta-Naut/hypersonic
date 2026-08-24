@@ -34,7 +34,7 @@ export function MobileNav() {
   return (
     <nav
       aria-label="Primary"
-      className="grid grid-cols-4 border-t border-edge bg-card md:hidden"
+      className="grid grid-cols-4 border-t border-edge bg-card pb-safe md:hidden"
     >
       {items.map((i) => (
         <button
@@ -42,7 +42,7 @@ export function MobileNav() {
           type="button"
           onClick={i.go}
           aria-current={i.active ? "page" : undefined}
-          className={`flex flex-col items-center gap-0.5 py-2 text-[0.65rem] font-medium transition ${
+          className={`flex min-h-[3.25rem] flex-col items-center justify-center gap-0.5 py-2 text-[0.65rem] font-medium transition ${
             i.active ? "text-accent" : "text-mute"
           }`}
         >

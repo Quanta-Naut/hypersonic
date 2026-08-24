@@ -1,28 +1,19 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useMemo } from "react";
 import type { Album, Song } from "@/api/subsonic";
 import { AlbumCard } from "@/components/AlbumCard";
 import { Artwork } from "@/components/Artwork";
-import {
-  ChevronRightIcon,
-  HeartIcon,
-  ListIcon,
-  PauseIcon,
-  PlayIcon,
-  PlusIcon,
-  ShuffleIcon,
-  SparklesIcon,
-} from "@/components/icons";
-import { PlaylistArt } from "@/components/PlaylistArt";
+import { ChevronRightIcon, HeartIcon, PauseIcon, PlayIcon } from "@/components/icons";
 import { AlbumGridSkeleton } from "@/components/States";
+import { DISCOVERY_MODES } from "@/engine";
+import type { DiscoveryModeId } from "@/engine";
+import { hashString, seededRandom } from "@/engine";
 import { usePlayAlbum } from "@/hooks/usePlayAlbum";
-import { shuffle } from "@/lib/format";
 import { loadHistory, recentDistinct, type HistoryEntry } from "@/lib/history";
-import { useMadeForYou, saveMadeForYouPlaylist } from "@/lib/recs/useMadeForYou";
+import { useMadeForYou } from "@/lib/recs/useMadeForYou";
 import { useAsync } from "@/lib/useAsync";
 import { useApp } from "@/state/AppContext";
 import { usePlayer } from "@/state/PlayerContext";
-import { useToast } from "@/state/ToastContext";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -69,45 +60,68 @@ interface HeroItem {
 }
 
 function Hero({
-  item,
+  artwork,
+  bgArt,
   label,
-  playing,
+  title,
+  subtitle,
+  playing = false,
   progress,
   onPlay,
-  onOpenAlbum,
+  onClick,
+  actions,
+  playLabel = "Play",
 }: {
-  item: HeroItem;
-  label: string;
+  artwork: ReactNode;
+  bgArt?: string;
+  label?: ReactNode;
+  title: ReactNode;
+  subtitle: ReactNode;
   playing?: boolean;
   progress?: number;
   onPlay: () => void;
-  onOpenAlbum?: () => void;
+  /** Clicking the card itself (e.g. opens the playlist / album). */
+  onClick?: () => void;
+  actions?: ReactNode;
+  playLabel?: string;
 }) {
+  const clickable = !!onClick;
   return (
-    <div className="relative mt-6 overflow-hidden rounded-xl border border-edge">
-      <Artwork
-        art={item.coverArt}
-        alt=""
-        size={800}
-        className="absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-2xl"
-      />
+    <div
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      className={`relative mt-6 overflow-hidden rounded-xl border border-edge ${
+        clickable ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-accent" : ""
+      }`}
+    >
+      {bgArt && (
+        <Artwork
+          art={bgArt}
+          alt=""
+          size={800}
+          className="absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-2xl"
+        />
+      )}
       <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--surface-card))] via-[rgb(var(--surface-card))/90] to-[rgb(var(--surface-card))/60]" />
       <div className="relative flex items-center gap-6 p-6 sm:gap-8 sm:p-10">
-        <Artwork
-          art={item.coverArt}
-          alt={item.title}
-          size={400}
-          className="aspect-square w-28 shrink-0 rounded-lg object-cover shadow-2xl sm:w-36 lg:w-44"
-        />
-        <div className="min-w-0">
-          <div className="label mb-2">{label}</div>
+        <div className="shrink-0">{artwork}</div>
+        <div className="min-w-0 flex-1">
+          {label != null && <div className="label mb-2">{label}</div>}
           <h2 className="truncate font-display text-2xl font-bold leading-tight tracking-tight text-strong sm:text-4xl">
-            {item.title}
+            {title}
           </h2>
-          <p className="mt-2 truncate text-sm text-mute">
-            {item.artist}
-            {item.album ? ` · ${item.album}` : ""}
-          </p>
+          <p className="mt-2 truncate text-sm text-mute">{subtitle}</p>
           {progress != null && (
             <div className="mt-4 h-1 w-40 overflow-hidden rounded-full bg-white/10 sm:w-56">
               <div
@@ -116,16 +130,15 @@ function Hero({
               />
             </div>
           )}
-          <div className="mt-6 flex items-center gap-2">
+          <div
+            className="mt-6 flex flex-wrap items-center gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button type="button" className="btn btn-primary" onClick={onPlay}>
               {playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
-              {playing ? "Pause" : "Play"}
+              {playing ? "Pause" : playLabel}
             </button>
-            {onOpenAlbum && (
-              <button type="button" className="btn btn-ghost" onClick={onOpenAlbum}>
-                Open album
-              </button>
-            )}
+            {actions}
           </div>
         </div>
       </div>
@@ -148,99 +161,102 @@ function HeroSkeleton() {
 }
 
 
-/** "Made for you" playlist hero shown at the top of Home when recommendations are ready. */
-function MadeForYouHero({
+const BASE_NEONS = ["#B8FF4A", "#22D3EE", "#FBBF24", "#A78BFA", "#F472B6"] as const;
+const TTL_MS = 10 * 3600 * 1000;
+
+function shuffledNeonMap(): Record<string, string> {
+  const windowId = Math.floor(Date.now() / TTL_MS);
+  const rnd = seededRandom(hashString(String(windowId)));
+  const colors = [...BASE_NEONS];
+  for (let i = colors.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [colors[i], colors[j]] = [colors[j], colors[i]];
+  }
+  const map: Record<string, string> = {};
+  DISCOVERY_MODES.forEach((m, i) => {
+    map[m.id] = colors[i % colors.length];
+  });
+  return map;
+}
+
+/** One personalized playlist tile on Home (For You, Discover, Throwbacks, …). */
+function ModePlaylistCard({
+  label,
+  modeId,
+  description,
   songs,
-  onPlayAll,
-  onShuffle,
+  coverArt,
   onOpen,
+  onPlay,
 }: {
+  label: string;
+  modeId: string;
+  description: string;
   songs: Song[];
-  onPlayAll: () => void;
-  onShuffle: () => void;
+  coverArt?: string;
   onOpen: () => void;
+  onPlay: () => void;
 }) {
-  const { client, navigate } = useApp();
-  const { toast } = useToast();
-  const [saving, setSaving] = useState(false);
-
-  const save = async () => {
-    if (saving || songs.length === 0) return;
-    setSaving(true);
-    try {
-      const p = await saveMadeForYouPlaylist(client!, songs);
-      toast(p.name === "Made for you" ? "Playlist updated" : "Playlist saved", "success");
-      navigate({ kind: "playlist", id: p.id });
-    } catch {
-      toast("Couldn't save the playlist", "error");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const bgCover = songs[0]?.coverArt;
-
+  const shuffled = shuffledNeonMap();
+  const bg = shuffled[modeId] ?? "#B8FF4A";
+  const n = parseInt(bg.slice(1), 16);
+  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  const dark = lum < 0.52;
   return (
-    <div className="relative mt-6 overflow-hidden rounded-xl border border-edge">
-      {bgCover && (
-        <Artwork
-          art={bgCover}
-          alt=""
-          size={800}
-          className="absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-2xl"
-        />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--surface-card))] via-[rgb(var(--surface-card))/90] to-[rgb(var(--surface-card))/60]" />
-      <div className="relative flex items-center gap-6 p-6 sm:gap-8 sm:p-10">
-        <PlaylistArt
-          songs={songs}
-          size="xl"
-          className="aspect-square w-28 shrink-0 rounded-lg object-cover shadow-2xl sm:w-36 lg:w-44"
-        />
-        <div className="min-w-0">
-          <div className="label mb-2 text-accent">Made for you</div>
-          <h2 className="truncate font-display text-2xl font-bold leading-tight tracking-tight text-strong sm:text-4xl">
-            Made for you
-          </h2>
-          <p className="mt-2 truncate text-sm text-mute">
-            {songs.length} tracks picked from your listening habits
-          </p>
-          <div className="mt-6 flex flex-wrap items-center gap-2">
-            <button type="button" className="btn btn-primary" onClick={onPlayAll}>
-              <PlayIcon size={16} />
-              Play
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={onShuffle}
-              aria-label="Shuffle Made for you"
-            >
-              <ShuffleIcon size={16} />
-              Shuffle
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onOpen}>
-              <SparklesIcon size={16} />
-              Open playlist
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => void save()}
-              disabled={saving}
-              aria-label="Save Made for you as a playlist"
-            >
-              {saving ? (
-                <ListIcon size={16} />
-              ) : (
-                <>
-                  <PlusIcon size={16} />
-                  Save
-                </>
-              )}
-            </button>
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className="group cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      <div className="relative aspect-square overflow-hidden rounded-xl border border-white/5 bg-card shadow-sm">
+        {coverArt ? (
+          <Artwork art={coverArt} alt={label} size={320} className="h-full w-full object-cover" />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-accent/20 via-card to-hover">
+            <span className="text-2xl font-bold tracking-tight text-mute">{label[0]}</span>
           </div>
+        )}
+        {/* bottom overlay — solid neon, no border/glow */}
+        <div
+          className="absolute inset-x-2 bottom-2 flex items-center rounded-lg px-3 py-2.5"
+          style={{ background: bg }}
+        >
+          <span
+            className="truncate text-sm font-bold leading-none tracking-tight"
+            style={{ color: dark ? "#fff" : "#0B0B0D" }}
+          >
+            {label}
+          </span>
         </div>
+        <div className="absolute inset-0 bg-black/0 transition duration-200 group-hover:bg-black/15" />
+        <div className="absolute inset-0 flex items-center justify-center">
+          <button
+            type="button"
+            aria-label={`Play ${label}`}
+            disabled={songs.length === 0}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlay();
+            }}
+            className="flex h-11 w-11 scale-75 items-center justify-center rounded-full opacity-0 shadow-lg transition duration-200 group-hover:scale-100 group-hover:opacity-100 focus-visible:scale-100 focus-visible:opacity-100 disabled:hidden"
+            style={{ background: "var(--color-accent)", color: "var(--accent-ink)" }}
+          >
+            <PlayIcon size={18} />
+          </button>
+        </div>
+      </div>
+      <div className="mt-2.5">
+        <div className="truncate text-sm font-semibold text-strong transition group-hover:text-accent">
+          {label}
+        </div>
+        <div className="truncate text-xs text-mute">{description}</div>
       </div>
     </div>
   );
@@ -371,12 +387,34 @@ export function HomeView() {
   const random = useAsync(() => client!.getAlbumList2("random", 12), [client]);
   const favorites = useAsync(() => client!.getStarred2(), [client]);
   const genres = useAsync(() => client!.getGenres(), [client]);
-  const { songs: recommendedSongs, loading: recsLoading } = useMadeForYou();
+  const { songs: recommendedSongs, loading: recsLoading, modeSongs } = useMadeForYou();
 
   const recent = recentDistinct(10);
   const totalHistory = loadHistory();
   const hasHistory = totalHistory.length > 0 || !!current;
   const hasRecs = recommendedSongs.length > 0;
+
+  // modeSongs is frozen for 10h — cheap, already cached in the hook.
+
+  // Pick a unique cover per playlist so no two cards show the same art.
+  const modeCovers = useMemo(() => {
+    const used = new Set<string>();
+    const map = new Map<DiscoveryModeId, string | undefined>();
+    for (const m of DISCOVERY_MODES) {
+      const songs = modeSongs.get(m.id) ?? [];
+      let cover: string | undefined;
+      for (const s of songs) {
+        if (s.coverArt && !used.has(s.coverArt)) {
+          cover = s.coverArt;
+          break;
+        }
+      }
+      if (!cover) cover = songs.find((s) => s.coverArt)?.coverArt;
+      if (cover) used.add(cover);
+      map.set(m.id, cover);
+    }
+    return map;
+  }, [modeSongs]);
 
   const hero: HeroItem | null =
     current ?? (recent[0] ? entryToSong(recent[0]) : null);
@@ -389,6 +427,14 @@ export function HomeView() {
       ? savedProgress(hero.id, hero.duration)
       : undefined;
 
+  // Home priorities:
+  //   1. "Made for you" replaces "Continue listening" once recommendations are ready.
+  //   2. "Continue listening" while training runs in the background.
+  //   3. New users (no history yet) simply start at "Recently added" below.
+  const heroIsTrack = !hasRecs;
+  const recentStart = heroIsTrack ? 1 : 0;
+  const showRecent = recent.length > recentStart;
+
   return (
     <div className="p-6 sm:p-8">
       <div>
@@ -397,57 +443,87 @@ export function HomeView() {
       </div>
 
       {hasRecs ? (
-        <MadeForYouHero
-          songs={recommendedSongs}
-          onPlayAll={() => play(recommendedSongs)}
-          onShuffle={() => play(shuffle(recommendedSongs))}
-          onOpen={() => navigate({ kind: "made-for-you" })}
+        <section className="mt-6">
+          <SectionHeader
+            title="Made for you"
+            onSeeAll={() => navigate({ kind: "made-for-you" })}
+          />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {DISCOVERY_MODES.map((m) => {
+              const songs = modeSongs.get(m.id) ?? [];
+              return (
+                <ModePlaylistCard
+                  key={m.id}
+                  label={m.label}
+                  modeId={m.id}
+                  description={m.description}
+                  songs={songs}
+                  coverArt={modeCovers.get(m.id)}
+                  onOpen={() => navigate({ kind: "made-for-you", mode: m.id })}
+                  onPlay={() => play(songs)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      ) : current ? (
+        <Hero
+          artwork={
+            <Artwork
+              art={current.coverArt}
+              alt={current.title}
+              size={400}
+              className="aspect-square w-28 shrink-0 rounded-lg object-cover shadow-2xl sm:w-36 lg:w-44"
+            />
+          }
+          bgArt={current.coverArt}
+          label={playing ? "Now playing" : "Paused"}
+          title={current.title}
+          subtitle={`${current.artist}${current.album ? ` · ${current.album}` : ""}`}
+          playing={playing}
+          progress={heroProgress}
+          onPlay={() => toggle()}
+          onClick={
+            current.albumId
+              ? () => navigate({ kind: "album", id: current.albumId! })
+              : undefined
+          }
         />
       ) : recsLoading ? (
         <HeroSkeleton />
       ) : hasHistory && hero ? (
         <Hero
-          item={hero}
-          label={heroLive ? (playing ? "Now playing" : "Paused") : "Continue listening"}
-          playing={heroLive ? playing : false}
-          progress={heroProgress}
-          onPlay={() =>
-            heroLive
-              ? toggle()
-              : play([entryToSong(recent[0] as HistoryEntry)])
+          artwork={
+            <Artwork
+              art={hero.coverArt}
+              alt={hero.title}
+              size={400}
+              className="aspect-square w-28 shrink-0 rounded-lg object-cover shadow-2xl sm:w-36 lg:w-44"
+            />
           }
-          onOpenAlbum={
-            hero.albumId ? () => navigate({ kind: "album", id: hero.albumId! }) : undefined
+          bgArt={hero.coverArt}
+          label="Continue listening"
+          title={hero.title}
+          subtitle={`${hero.artist}${hero.album ? ` · ${hero.album}` : ""}`}
+          playing={false}
+          progress={heroProgress}
+          onPlay={() => play([entryToSong(recent[0] as HistoryEntry)])}
+          onClick={
+            hero.albumId
+              ? () => navigate({ kind: "album", id: hero.albumId! })
+              : undefined
           }
         />
       ) : null}
 
-      {hasRecs && recent.length > 0 && (
+      {showRecent && (
         <>
           <SectionHeader
             title="Recently played"
             onSeeAll={() => navigate({ kind: "history" })}
           />
           <TrackGrid
-            entries={recent.slice(0, 9)}
-            onPlay={(e) => play([entryToSong(e)])}
-            onOpen={(e) =>
-              e.albumId
-                ? navigate({ kind: "album", id: e.albumId })
-                : undefined
-            }
-          />
-        </>
-      )}
-
-      {!hasRecs && hasHistory && recent.length > 1 && (
-        <>
-          <SectionHeader
-            title="Recently played"
-            onSeeAll={() => navigate({ kind: "history" })}
-          />
-          <TrackGrid
-            entries={recent.slice(1, 10)}
+            entries={recent.slice(recentStart, recentStart + 9)}
             onPlay={(e) => play([entryToSong(e)])}
             onOpen={(e) =>
               e.albumId

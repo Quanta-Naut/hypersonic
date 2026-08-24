@@ -203,8 +203,10 @@ export interface InteractionData {
 /** Build sparse interaction data in both orientations from raw events + session ids. */
 export function buildInteractionData(events: RecEvent[], sessions: number[]): InteractionData {
   const { rows, itemIndex, indexItem } = buildInteractionMatrix(events, sessions);
+  // Loop (not Math.max(...)) — safe for very long event logs.
+  let nUsers = 0;
+  for (const s of sessions) if (s + 1 > nUsers) nUsers = s + 1;
   const nItems = indexItem.length;
-  const nUsers = sessions.length > 0 ? Math.max(...sessions) + 1 : 0;
   const userData: [number, number][][] = Array.from({ length: nUsers }, () => []);
   const itemData: [number, number][][] = Array.from({ length: nItems }, () => []);
   for (let i = 0; i < nItems; i++) {
@@ -333,11 +335,24 @@ export function fitSessionCf(events: RecEvent[], sessions: number[]): {
 } {
   const { rows, itemIndex, indexItem } = buildInteractionMatrix(events, sessions);
   const n = indexItem.length;
+  // Loop (not Math.max(...)) — safe for very long event logs.
+  let sessCount = 0;
+  for (const s of sessions) if (s + 1 > sessCount) sessCount = s + 1;
+  // Cap to last 200 sessions and apply recency decay so old taste doesn't dominate.
+  const CAP = 200;
+  let offset = 0;
+  if (sessCount > CAP) {
+    offset = sessCount - CAP;
+    sessCount = CAP;
+  }
+  const decayFor = (sess: number): number => Math.exp(-(sessCount - 1 - (sess - offset)) / 28);
   const vecs: number[][] = Array.from({ length: n }, () => []);
-  const sessCount = sessions.length > 0 ? Math.max(...sessions) + 1 : 0;
   for (let i = 0; i < n; i++) {
     const v = new Array(sessCount).fill(0);
-    for (const [sess, w] of rows.get(i) ?? new Map()) v[sess] = w;
+    for (const [sess, w] of rows.get(i) ?? new Map()) {
+      if (sess < offset) continue;
+      v[sess - offset] = w * decayFor(sess);
+    }
     vecs[i] = normalize(v);
   }
   const neighbors = new Map<string, Map<string, number>>();
@@ -393,7 +408,12 @@ export function contentFeatures(metadata: RecMetadata[], dims = 256): {
     const vec = new Array(dims).fill(0);
     for (const [h, count] of counts) {
       const df = docFreq.get(h) ?? 1;
-      vec[h] = (1 + Math.log(count)) * Math.log(metadata.length / (1 + df));
+      // Floor the IDF: in tiny or single-genre-dominated pools, terms present
+      // in most documents would otherwise weigh exactly 0 and wipe out all
+      // genre-level similarity. The floor keeps a little signal alive while
+      // rare terms still dominate.
+      const idf = Math.max(Math.log(metadata.length / (1 + df)), 0.05);
+      vec[h] = (1 + Math.log(count)) * idf;
     }
     features.set(id, normalize(vec));
   }
@@ -407,16 +427,20 @@ export function contentFeatures(metadata: RecMetadata[], dims = 256): {
 export function popularityScores(events: RecEvent[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const e of events) counts.set(e.itemId, (counts.get(e.itemId) ?? 0) + 1);
-  const vals = [...counts.values()];
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
-  if (max === min) return new Map([...counts.keys()].map((k) => [k, 1]));
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of counts.values()) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  if (!Number.isFinite(min) || max === min) return new Map([...counts.keys()].map((k) => [k, 1]));
   const out = new Map<string, number>();
   for (const [k, v] of counts) out.set(k, (v - min) / (max - min));
   return out;
 }
 
-export function recencyScores(metadata: RecMetadata[], halfLifeYears = 8, currentYear = 2026): Map<string, number> {
+/** Release-year decay against the *actual* current year — never hardcode one. */
+export function recencyScores(metadata: RecMetadata[], halfLifeYears = 8, currentYear = new Date().getFullYear()): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of metadata) {
     const age = Math.max(currentYear - (m.releaseYear || currentYear), 0);
@@ -426,17 +450,214 @@ export function recencyScores(metadata: RecMetadata[], halfLifeYears = 8, curren
 }
 
 // ---------------------------------------------------------------------------
-// Min-max normalization
+// Live session signals (computed at query time, no extra training)
+// ---------------------------------------------------------------------------
+
+/** How strongly a recent skip damps candidates that *sound like* it.
+ *  Applied multiplicatively, so 0.35 means "up to -35% score". */
+export const SKIP_DAMPING = 0.35;
+/** Max share of the final blend given to the time-of-day signal. */
+export const CONTEXT_WEIGHT = 0.08;
+
+/**
+ * Negative feedback, radio-style: skipping a track should push not just that
+ * track but its *neighbors* away. Builds a centroid of recently skipped
+ * tracks in content space; candidates near it get damped. O(candidates·dim).
+ */
+export function skipPenaltyScores(
+  model: RecModel,
+  events: RecEvent[],
+  candidates: string[],
+  maxSkips = 8,
+): Map<string, number> {
+  const sorted = [...events].sort((a, b) => b.timestamp - a.timestamp);
+  const skipped: string[] = [];
+  for (const e of sorted) {
+    if (e.eventType === "skip") {
+      skipped.push(e.itemId);
+      if (skipped.length >= maxSkips) break;
+    }
+  }
+  const dim = Object.values(model.contentFeatures)[0]?.length ?? 0;
+  if (skipped.length === 0 || dim === 0) return new Map();
+
+  const centroid = new Array(dim).fill(0);
+  let n = 0;
+  for (const id of skipped) {
+    const v = model.contentFeatures[id];
+    if (!v) continue;
+    for (let i = 0; i < dim; i++) centroid[i] += v[i];
+    n++;
+  }
+  if (n === 0) return new Map();
+  normalize(centroid);
+
+  const out = new Map<string, number>();
+  for (const id of candidates) {
+    const v = model.contentFeatures[id];
+    if (!v) continue;
+    // Clip at 0: only *similarity* to skips matters, anti-similarity shouldn't boost.
+    out.set(id, Math.max(0, dot(centroid, v)));
+  }
+  return out;
+}
+
+/** Time-of-day buckets (4h each). Six bins keep per-bin history dense enough
+ *  to learn from without storing anything beyond the event list itself. */
+const CONTEXT_BINS = 6;
+
+function timeBin(ts: number): number {
+  return Math.floor(new Date(ts).getHours() / (24 / CONTEXT_BINS)) % CONTEXT_BINS;
+}
+
+/**
+ * "Morning jazz, night synth" — learns which genres/artists the user plays
+ * in the current time-of-day bucket and scores how well each candidate fits
+ * that profile. Pure function over data already in memory; no persistence.
+ */
+export function contextAffinityScores(
+  events: RecEvent[],
+  metaById: Map<string, RecMetadata>,
+  candidates: string[],
+  now = Date.now(),
+): Map<string, number> {
+  const bin = timeBin(now);
+  const genreMass = new Map<string, number>();
+  const artistMass = new Map<string, number>();
+  let total = 0;
+
+  const sorted = [...events].sort((a, b) => b.timestamp - a.timestamp);
+  for (let i = 0; i < sorted.length; i++) {
+    const e = sorted[i];
+    if (timeBin(e.timestamp) !== bin) continue;
+    const m = metaById.get(e.itemId);
+    if (!m) continue;
+    // Newest plays matter most; favorites weigh double.
+    const decay = Math.exp(-i / 120) * (e.eventType === "favorite" ? 2 : 1);
+    total += decay;
+    const artist = m.artist.trim().toLowerCase();
+    if (artist) artistMass.set(artist, (artistMass.get(artist) ?? 0) + decay);
+    for (const g of m.genre.split(/[,/|&;]/).map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+      genreMass.set(g, (genreMass.get(g) ?? 0) + decay);
+    }
+  }
+
+  const out = new Map<string, number>();
+  // Too little evidence in this bucket → no context signal at all.
+  if (total < 3) return out;
+  for (const id of candidates) {
+    const m = metaById.get(id);
+    if (!m) continue;
+    let mass = 0;
+    for (const g of m.genre.split(/[,/|&;]/).map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+      mass += genreMass.get(g) ?? 0;
+    }
+    const artist = m.artist.trim().toLowerCase();
+    // Artist match counts double: more specific than a genre match.
+    if (artist) mass += 2 * (artistMass.get(artist) ?? 0);
+    out.set(id, mass / total);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Diversification (MMR-lite re-ranker)
+// ---------------------------------------------------------------------------
+
+export interface DiversifyOptions {
+  /** No more than this many consecutive tracks by one artist. Default 2. */
+  maxConsecutive?: number;
+  /** One artist may hold at most this share of the top `window` slots. Default 0.4. */
+  maxShare?: number;
+  /** Prefix length over which the share cap is enforced. Default 20. */
+  window?: number;
+}
+
+/**
+ * Greedy spread pass over an already-ranked list: keeps scores nearly intact
+ * but prevents any single artist from clustering at the top (the #1 tell of
+ * an over-fit recommender). O(n · lookahead); runs on lists ≤ ~100 items so
+ * cost is negligible.
+ */
+export function diversifyRanked<T extends { itemId: string; artist?: string }>(
+  ranked: T[],
+  opts: DiversifyOptions = {},
+): T[] {
+  const maxRun = opts.maxConsecutive ?? 2;
+  const share = opts.maxShare ?? 0.4;
+  const window = opts.window ?? 20;
+  if (ranked.length <= 2) return ranked;
+
+  const artistOf = (x: T): string | null => {
+    const a = x.artist?.trim().toLowerCase();
+    return a ? a : null;
+  };
+
+  const out: T[] = [];
+  const remaining = [...ranked];
+  while (remaining.length > 0) {
+    // Constraints computed from the current tail of the output.
+    let blockedArtist: string | null = null;
+    if (out.length >= maxRun) {
+      const last = artistOf(out[out.length - 1]);
+      let run = 0;
+      for (let i = out.length - 1; i >= 0 && artistOf(out[i]) === last; i--) run++;
+      if (run >= maxRun) blockedArtist = last;
+    }
+    let cappedArtist: string | null = null;
+    if (out.length < window) {
+      const counts = new Map<string, number>();
+      for (let i = Math.max(0, out.length - window); i < out.length; i++) {
+        const a = artistOf(out[i]);
+        if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
+      }
+      const limit = Math.max(1, Math.floor(window * share));
+      for (const [a, c] of counts) if (c >= limit) { cappedArtist = a; break; }
+    }
+
+    // Take the best-ranked item that satisfies both constraints; if the next
+    // 12 can't, give up gracefully rather than dropping quality further.
+    let pickIdx = -1;
+    const lookahead = Math.min(remaining.length, 12);
+    for (let i = 0; i < lookahead; i++) {
+      const a = artistOf(remaining[i]);
+      if ((blockedArtist && a === blockedArtist) || (cappedArtist && a === cappedArtist)) continue;
+      pickIdx = i;
+      break;
+    }
+    if (pickIdx === -1) pickIdx = 0;
+    out.push(...remaining.splice(pickIdx, 1));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Robust min-max normalization (percentile clipping before scaling)
 // ---------------------------------------------------------------------------
 
 function normalizeScores(map: Map<string, number>): Map<string, number> {
   const vals = [...map.values()];
   if (vals.length === 0) return new Map();
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
-  if (max - min < 1e-9) return new Map([...map.keys()].map((k) => [k, 0]));
+  if (vals.length < 10) {
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    if (max - min < 1e-9) return new Map([...map.keys()].map((k) => [k, 0]));
+    const out = new Map<string, number>();
+    for (const [k, v] of map) out.set(k, (v - min) / (max - min));
+    return out;
+  }
+  const sorted = [...vals].sort((a, b) => a - b);
+  const n = sorted.length;
+  const p1 = sorted[Math.floor(n * 0.01)];
+  const p99 = sorted[Math.floor(n * 0.99)];
+  const lo = Math.min(p1, p99);
+  const hi = Math.max(p1, p99);
+  if (hi - lo < 1e-9) return new Map([...map.keys()].map((k) => [k, 0]));
   const out = new Map<string, number>();
-  for (const [k, v] of map) out.set(k, (v - min) / (max - min));
+  for (const [k, v] of map) {
+    const clipped = Math.min(Math.max(v, lo), hi);
+    out.set(k, (clipped - lo) / (hi - lo));
+  }
   return out;
 }
 
@@ -476,12 +697,17 @@ export function buildModel(events: RecEvent[], metadata: RecMetadata[], options:
   };
 }
 
-/** Fold the most recent events into the item-factor space for a live taste vector. */
+/** Fold the most recent events into the item-factor space for a live taste vector.
+ *  Recent events are weighted by recency decay (exp(-i/18)) so a short binge
+ *  doesn't dominate the vector until it ages out of the window entirely. */
 export function foldTasteVector(model: RecModel, recent: RecEvent[], alpha = 40, regularization = 0.1): number[] {
   const f = model.factors;
   const weights = new Map<string, number>();
-  for (const e of recent) {
-    const w = Math.max(0, EVENT_WEIGHTS[e.eventType] ?? 1);
+  for (let i = 0; i < recent.length; i++) {
+    const e = recent[i];
+    const base = Math.max(0, EVENT_WEIGHTS[e.eventType] ?? 1);
+    const decay = Math.exp(-i / 18);
+    const w = base * decay;
     weights.set(e.itemId, (weights.get(e.itemId) ?? 0) + w);
   }
   const ids = [...weights.keys()].filter((id) => model.itemFactors[id]);
@@ -524,21 +750,40 @@ export function recommend(
   const recentIds = new Set(recent.map((e) => e.itemId));
   // Never-heard items have no ALS factors, but they're still valid cold-start
   // candidates via content/popularity/recency. Score ALS only when factors exist.
-  const usableCandidates = candidates.filter((id) => !recentIds.has(id));
+  const usableCandidates = candidates.filter(
+    (id) => !recentIds.has(id) && (!options.filter || options.filter(id)),
+  );
 
   const taste = foldTasteVector(model, recent);
 
   const weights: { als?: number; cf?: number; content?: number; recency?: number; popularity?: number } = options.weights ?? {};
-  const coldStart = model.totalEvents < 10;
-  const w = coldStart
-    ? { als: 0.05, cf: 0.05, content: 0.45, recency: 0.15, popularity: 0.3 }
-    : {
-        als: weights.als ?? 0.35,
-        cf: weights.cf ?? 0.25,
-        content: weights.content ?? 0.2,
-        recency: weights.recency ?? 0.1,
-        popularity: weights.popularity ?? 0.1,
-      };
+  const cold: { als: number; cf: number; content: number; recency: number; popularity: number } = {
+    als: 0.05,
+    cf: 0.05,
+    content: 0.45,
+    recency: 0.15,
+    popularity: 0.3,
+  };
+  const warm = {
+    als: weights.als ?? 0.35,
+    cf: weights.cf ?? 0.25,
+    content: weights.content ?? 0.2,
+    recency: weights.recency ?? 0.1,
+    popularity: weights.popularity ?? 0.1,
+  };
+  const t = Math.min(1, Math.max(0, (model.totalEvents - 5) / 20));
+  const w =
+    t >= 1
+      ? warm
+      : t <= 0
+        ? cold
+        : {
+            als: cold.als * (1 - t) + warm.als * t,
+            cf: cold.cf * (1 - t) + warm.cf * t,
+            content: cold.content * (1 - t) + warm.content * t,
+            recency: cold.recency * (1 - t) + warm.recency * t,
+            popularity: cold.popularity * (1 - t) + warm.popularity * t,
+          };
 
   const alsScores = new Map<string, number>();
   const cfScores = new Map<string, number>();
@@ -562,6 +807,16 @@ export function recommend(
     }
   }
 
+  const metaById = new Map(metadata.map((m) => [m.itemId, m]));
+
+  // Live signals: recent-skip damping ("not that vibe") and time-of-day fit.
+  // Both are pure query-time math over data already in memory — no storage,
+  // no training, negligible cost at typical pool sizes (≤ a few hundred).
+  const skipRaw = skipPenaltyScores(model, events, usableCandidates);
+  const skipNorm = normalizeScores(skipRaw);
+  const contextRaw = contextAffinityScores(events, metaById, usableCandidates);
+  const contextNorm = normalizeScores(contextRaw);
+
   for (const id of usableCandidates) {
     alsScores.set(id, model.itemFactors[id] ? dot(taste, model.itemFactors[id]) : 0);
     const neighbors = model.cfNeighbors[id] ?? {};
@@ -581,16 +836,18 @@ export function recommend(
   const cfNorm = normalizeScores(cfScores);
   const contentNorm = normalizeScores(contentScores);
 
-  const metaById = new Map(metadata.map((m) => [m.itemId, m]));
   const out: RecRecommendation[] = [];
   for (const id of usableCandidates) {
     const m = metaById.get(id)!;
-    const score =
+    let score =
       w.als * (alsNorm.get(id) ?? 0) +
       w.cf * (cfNorm.get(id) ?? 0) +
       w.content * (contentNorm.get(id) ?? 0) +
       w.recency * (model.recency[id] ?? 0) +
-      w.popularity * (model.popularity[id] ?? 0);
+      w.popularity * (model.popularity[id] ?? 0) +
+      CONTEXT_WEIGHT * (contextNorm.get(id) ?? 0);
+    // Skipped a similar track minutes ago? Ease off that direction.
+    score *= 1 - SKIP_DAMPING * (skipNorm.get(id) ?? 0);
     out.push({
       itemId: id,
       title: m.title,
@@ -602,6 +859,8 @@ export function recommend(
         content: Math.round((contentNorm.get(id) ?? 0) * 1000) / 1000,
         recency: Math.round((model.recency[id] ?? 0) * 1000) / 1000,
         popularity: Math.round((model.popularity[id] ?? 0) * 1000) / 1000,
+        session: Math.round((skipNorm.get(id) ?? 0) * 1000) / 1000,
+        context: Math.round((contextNorm.get(id) ?? 0) * 1000) / 1000,
       },
     });
   }

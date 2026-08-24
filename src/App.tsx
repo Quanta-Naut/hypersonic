@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { InstallPrompt } from "@/components/InstallPrompt";
 import { LoginScreen } from "@/components/LoginScreen";
 import { MobileNav } from "@/components/MobileNav";
 import { NowPlayingModal } from "@/components/NowPlayingModal";
@@ -41,7 +42,7 @@ function ViewRouter() {
     case "playlist":
       return <PlaylistView key={view.id} id={view.id} />;
     case "made-for-you":
-      return <MadeForYouView />;
+      return <MadeForYouView key={view.mode ?? "foryou"} initialMode={view.mode} />;
     case "favorites":
       return <FavoritesView />;
     case "history":
@@ -82,6 +83,7 @@ function AppShell() {
       </div>
       <PlayerBar />
       <MobileNav />
+      <InstallPrompt />
     </>
   );
 }

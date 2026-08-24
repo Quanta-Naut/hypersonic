@@ -12,9 +12,9 @@ import {
   solveItemShard,
   solveLinear,
   solveUserShard,
-} from "../recs/engine";
-import { RecsClient } from "../recs";
-import type { RecEvent, RecMetadata } from "../recs/types";
+} from "../../engine/engine";
+import { RecsClient } from "../../engine/client";
+import type { RecEvent, RecMetadata } from "../../engine/types";
 
 const baseTime = Date.UTC(2026, 5, 1);
 

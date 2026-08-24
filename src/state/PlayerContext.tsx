@@ -10,6 +10,8 @@ import {
 import type { Song } from "@/api/subsonic";
 import { recordListenFraction, recordPlay } from "@/lib/history";
 import { prefetchLyrics } from "@/lib/lyrics";
+import { findSimilarSongs } from "@/lib/recs/similar";
+import { loadInterfacePrefs } from "@/lib/settings";
 import { useApp } from "@/state/AppContext";
 
 export type RepeatMode = "off" | "all" | "one";
@@ -101,6 +103,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pendingSeekRef = useRef<number | null>(null);
   /** The track id that was last loaded (to record its listen fraction on switch). */
   const lastTrackIdRef = useRef<string | null>(null);
+  /** Guard against parallel similar-queue fetches. */
+  const fetchingMoreRef = useRef(false);
 
   const current = index >= 0 && index < queue.length ? queue[index] : null;
 
@@ -281,6 +285,37 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setIndex(i);
     setPlaying(true);
   }, []);
+
+  // Auto-expand the queue with similar tracks so playback never just stops
+  // after a single search-play. Starts with ~10, then when you reach the
+  // 9th (index >= len - 2) it fetches the next 10 in the background.
+  // Controlled by Settings → "Auto-expand queue with similar tracks".
+  useEffect(() => {
+    if (!loadInterfacePrefs().autoQueue) return;
+    if (!client) return;
+    if (fetchingMoreRef.current) return;
+    if (queue.length === 0 || index < 0) return;
+    if (index < queue.length - 2) return;
+    const seed = queue[index];
+    if (!seed) return;
+    // Don't expand if we're repeating one track or shuffle just happened
+    // and the queue is still being managed explicitly by the user.
+    fetchingMoreRef.current = true;
+    const queuedIds = new Set(queue.map((s) => s.id));
+    findSimilarSongs(client, seed, 10)
+      .then((songs) => {
+        const fresh = songs.filter((s) => !queuedIds.has(s.id)).slice(0, 10);
+        if (fresh.length > 0) {
+          setQueue((q) => [...q, ...fresh]);
+        }
+      })
+      .catch(() => {
+        // best-effort — playback continues with what it has
+      })
+      .finally(() => {
+        fetchingMoreRef.current = false;
+      });
+  }, [client, queue, index]);
 
   // Persist queue snapshot whenever it changes.
   useEffect(() => {

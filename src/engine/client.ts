@@ -318,6 +318,12 @@ export class RecsClient {
   }
 }
 
-// Re-export pure engine for direct (non-pool) use.
-export { buildModel, fitAls, recommend, similarItems } from "./engine";
-export type { FitOptions, RecEvent, RecMetadata, RecModel, RecRecommendation, RecommendOptions } from "./types";
+let sharedClient: RecsClient | null = null;
+
+/** App-wide singleton client, shared by hooks and ad-hoc queries (e.g. "More like this"). */
+export function getSharedClient(): RecsClient {
+  if (!sharedClient) sharedClient = new RecsClient();
+  return sharedClient;
+}
+
+// Pure engine is re-exported from the engine barrel (`./index`).

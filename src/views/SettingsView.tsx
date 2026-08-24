@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ACCENTS } from "@/config";
 import { clearHistory } from "@/lib/history";
+import { clearRecsModel } from "@/engine";
 import {
   loadInterfacePrefs,
   saveInterfacePrefs,
@@ -233,6 +234,105 @@ export function SettingsView() {
                 className="h-1 w-28 cursor-pointer"
                 onChange={(e) => setVolume(Number(e.target.value) / 100)}
               />
+            }
+          />
+          <Row
+            label="Auto-expand queue"
+            hint="When a queue runs low, append similar tracks so playback keeps going."
+            control={
+              <Toggle
+                checked={prefs.autoQueue}
+                onChange={(v) => updatePrefs({ autoQueue: v })}
+                label="Auto-expand queue"
+              />
+            }
+          />
+        </Section>
+
+        <Section title="Recommendations & training">
+          <Row
+            label="Session gap"
+            hint="Silence longer than this starts a new listening session for training."
+            control={
+              <Segmented
+                value={String(prefs.recSessionGapMin)}
+                options={[
+                  { value: "15", label: "15m" },
+                  { value: "30", label: "30m" },
+                  { value: "60", label: "1h" },
+                  { value: "120", label: "2h" },
+                ]}
+                onChange={(v) => updatePrefs({ recSessionGapMin: Number(v) })}
+              />
+            }
+          />
+          <Row
+            label="Familiar ↔ Discover"
+            hint={
+              prefs.discoveryBias < 0.4
+                ? "Leaning familiar — more of what you already love."
+                : prefs.discoveryBias > 0.6
+                  ? "Leaning adventurous — deeper cuts and new artists."
+                  : "Balanced between comfort and discovery."
+            }
+            control={
+              <div className="flex items-center gap-2">
+                <span className="text-[0.65rem] text-mute">Familiar</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(prefs.discoveryBias * 100)}
+                  aria-label="Discovery bias"
+                  className="h-1 w-32 cursor-pointer"
+                  onChange={(e) => updatePrefs({ discoveryBias: Number(e.target.value) / 100 })}
+                />
+                <span className="text-[0.65rem] text-mute">Discover</span>
+              </div>
+            }
+          />
+          <Row
+            label="Mix refresh window"
+            hint="How long your five mixes stay frozen before regenerating."
+            control={
+              <Segmented
+                value={String(prefs.mixTtlHours)}
+                options={[
+                  { value: "4", label: "4h" },
+                  { value: "10", label: "10h" },
+                  { value: "24", label: "24h" },
+                  { value: "48", label: "48h" },
+                ]}
+                onChange={(v) => updatePrefs({ mixTtlHours: Number(v) })}
+              />
+            }
+          />
+          <Row
+            label="Train on new releases"
+            hint="Blend recently added albums into the candidate pool."
+            control={
+              <Toggle
+                checked={prefs.includeNewReleases}
+                onChange={(v) => updatePrefs({ includeNewReleases: v })}
+                label="Train on new releases"
+              />
+            }
+          />
+          <Row
+            label="Reset trained model"
+            hint="Deletes the learned model and retrains from your current history."
+            control={
+              <button
+                type="button"
+                className="btn btn-ghost !py-1 text-xs"
+                onClick={() => {
+                  clearRecsModel();
+                  toast("Model reset — retraining from scratch", "success");
+                  window.location.reload();
+                }}
+              >
+                Reset & retrain
+              </button>
             }
           />
         </Section>

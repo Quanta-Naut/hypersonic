@@ -28,7 +28,7 @@ export function AlbumsView({ embedded = false }: { embedded?: boolean }) {
   );
 
   return (
-    <div className={embedded ? "" : "p-6"}>
+    <div className={embedded ? "" : "p-4 sm:p-6"}>
       {!embedded && <h1 className="page-title">Albums</h1>}
 
       <div className={`flex flex-wrap gap-x-7 gap-y-2 ${embedded ? "mt-0" : "mt-6"}`}>

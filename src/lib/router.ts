@@ -25,7 +25,7 @@ export type View =
   | { kind: "artist"; id: string }
   | { kind: "playlists" }
   | { kind: "playlist"; id: string }
-  | { kind: "made-for-you" }
+  | { kind: "made-for-you"; mode?: string }
   | { kind: "favorites" }
   | { kind: "history" }
   | { kind: "recently-added" }
@@ -68,7 +68,7 @@ export function parseHash(hash: string): View {
     case "playlists":
       return parts[1] ? { kind: "playlist", id: parts[1] } : { kind: "playlists" };
     case "made-for-you":
-      return { kind: "made-for-you" };
+      return { kind: "made-for-you", mode: params.get("mode") ?? undefined };
     case "favorites":
       return { kind: "favorites" };
     case "history":
@@ -100,7 +100,7 @@ export function viewToHash(view: View): string {
     case "playlist":
       return `/playlists/${encodeURIComponent(view.id)}`;
     case "made-for-you":
-      return "/made-for-you";
+      return view.mode ? `/made-for-you?mode=${encodeURIComponent(view.mode)}` : "/made-for-you";
     case "favorites":
       return "/favorites";
     case "history":

@@ -16,7 +16,7 @@ export function LibraryView({ tab }: { tab: LibraryTab }) {
   const { navigate } = useApp();
 
   return (
-    <div className="p-6 pb-10">
+    <div className="p-4 pb-10 sm:p-6">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-1">
         <h1 className="page-title">Library</h1>
         <div className="flex gap-x-5 gap-y-1 pb-1.5">

@@ -147,14 +147,14 @@ export function TopBar() {
 
   return (
     <header
-      className="sticky top-0 z-20 grid grid-cols-[minmax(0,1fr)_minmax(min(34rem,60vw),42rem)_minmax(0,1fr)] items-center gap-2 border-b border-edge px-4 py-2 backdrop-blur"
+      className="px-safe sticky top-0 z-20 flex items-center gap-2 border-b border-edge px-3 py-2 backdrop-blur md:grid md:grid-cols-[minmax(0,1fr)_minmax(min(34rem,60vw),42rem)_minmax(0,1fr)] md:px-4"
       style={{ background: "rgb(var(--surface) / 0.9)" }}
     >
-      <div />
+      <div className="hidden md:block" />
 
       <form
         ref={searchWrapRef}
-        className="relative w-full"
+        className="relative min-w-0 flex-1"
         onSubmit={submitSearch}
         onKeyDown={onKeyDown}
       >
@@ -164,7 +164,7 @@ export function TopBar() {
         />
         <input
           ref={searchRef}
-          className="input-field focus:!border-[rgb(var(--border)/0.16)] !pl-8"
+          className="input-field focus:!border-[rgb(var(--border)/0.16)] !pl-8 !text-base md:!text-[0.95rem]"
           placeholder="Search songs, albums and artists"
           value={query}
           onChange={(e) => {

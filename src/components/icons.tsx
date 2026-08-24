@@ -345,3 +345,12 @@ export const ArrowRightIcon = ({ size = 20, ...rest }: IconProps) => (
     <path d="m13 6 6 6-6 6" />
   </Icon>
 );
+
+export const RefreshCwIcon = ({ size = 20, ...rest }: IconProps) => (
+  <Icon size={size} {...rest}>
+    <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+    <path d="M21 3v7h-7" />
+    <path d="M3 12a9 9 0 1 0 2.6 6.4" />
+    <path d="M3 21v-7h7" />
+  </Icon>
+);

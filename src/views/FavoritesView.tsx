@@ -29,21 +29,21 @@ export function FavoritesView() {
 
   if (loading)
     return (
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <h1 className="page-title">Favorites</h1>
         <div className="mt-6"><ListSkeleton n={8} /></div>
       </div>
     );
   if (error || !data)
     return (
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <h1 className="page-title">Favorites</h1>
         <div className="mt-6"><ErrorView message={error?.message} onRetry={retry} /></div>
       </div>
     );
 
   return (
-    <div className="p-6 pb-10">
+    <div className="p-4 pb-10 sm:p-6">
       <h1 className="page-title">Favorites</h1>
 
       <div className="mt-6 flex gap-x-5">

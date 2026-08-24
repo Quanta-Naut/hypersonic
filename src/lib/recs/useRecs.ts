@@ -4,44 +4,37 @@
  * via a Web Worker pool (multi-core), falling back to single-threaded math.
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { RecsClient } from "./index";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { cacheModel, diversifyRanked, getSharedClient, loadCachedModel } from "@/engine";
+import type { RecEvent, RecMetadata, RecModel, RecRecommendation } from "@/engine";
+import { loadInterfacePrefs } from "@/lib/settings";
 import { enrichHistory } from "./adapter";
-import type { RecEvent, RecMetadata, RecModel, RecRecommendation } from "./types";
 
-const MODEL_KEY = "hypersonic:recs-model";
-const CLIENT_KEY = "hypersonic:recs-client";
-
-function loadCachedModel(): RecModel | null {
-  try {
-    const raw = localStorage.getItem(MODEL_KEY);
-    if (!raw) return null;
-    const m = JSON.parse(raw) as RecModel;
-    if (!m.itemFactors || !m.cfNeighbors) return null;
-    return m;
-  } catch {
-    return null;
-  }
-}
-
-function cacheModel(model: RecModel): void {
-  try {
-    localStorage.setItem(MODEL_KEY, JSON.stringify(model));
-  } catch {
-    // model too large to cache — still usable for this session
-  }
-}
-
-/** A singleton client shared across all call sites. */
-function getClient(): RecsClient {
-  const existing = (globalThis as unknown as Record<string, unknown>)[CLIENT_KEY];
-  if (existing) return existing as RecsClient;
-  const client = new RecsClient();
-  (globalThis as unknown as Record<string, unknown>)[CLIENT_KEY] = client;
-  return client;
-}
-
+/** Fixed training threshold: recommend only after 20 plays. */
 export const MIN_EVENTS_FOR_TRAINING = 20;
+
+/**
+ * Retrain throttle: a full ALS fit (worker pool spawn + iterations + model
+ * cache write) must not run on *every* track start — that's the single most
+ * expensive thing in the app. Within a session we refit only when
+ * ≥ RETRAIN_MIN_NEW_EVENTS new plays arrived, the candidate pool changed,
+ * or the user hit Refresh. Immediate adaptation is covered by the query-time
+ * signals (skip damping / time-of-day), which don't need retraining.
+ */
+export const RETRAIN_MIN_NEW_EVENTS = 12;
+
+/** Cheap content signature so identical data doesn't re-trigger training. */
+function eventsSignature(events: RecEvent[]): string {
+  let s = events.length.toString();
+  for (const e of events) s += `;${e.itemId}:${e.eventType}:${e.timestamp}`;
+  return s;
+}
+
+function metadataSignature(metadata: RecMetadata[]): string {
+  let s = metadata.length.toString();
+  for (const m of metadata) s += `;${m.itemId}:${m.artist}:${m.genre}:${m.album}`;
+  return s;
+}
 
 export interface UseRecsResult {
   /** Top-N track recommendations (itemIds + scores). */
@@ -68,6 +61,21 @@ export function useRecs(
   const [model, setModel] = useState<RecModel | null>(() => loadCachedModel());
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
+  // Snapshot the training knobs so changing them re-runs this effect.
+  const prefs = loadInterfacePrefs();
+  const sessionGapMin = prefs.recSessionGapMin ?? 30;
+  // What the last fit was trained on — powers the retrain throttle.
+  const fitStateRef = useRef<{ eventsLen: number; metadataKey: string; tick: number }>({
+    eventsLen: 0,
+    metadataKey: "",
+    tick: -1,
+  });
+
+  // Key the effect off the *content* of the inputs, not their references:
+  // callers may hand us fresh arrays on every render, and retraining (worker
+  // pool + ALS) must only run when the data actually changed.
+  const eventsKey = useMemo(() => eventsSignature(events), [events]);
+  const metadataKey = useMemo(() => metadataSignature(metadata), [metadata]);
 
   useEffect(() => {
     if (opts.enabled === false) return;
@@ -76,13 +84,26 @@ export function useRecs(
       setModel(null);
       return;
     }
+    // Throttle: skip redundant refits when only a couple of new plays arrived
+    // and the candidate pool is unchanged. Manual refresh always trains.
+    const fit = fitStateRef.current;
+    const grewEnough = events.length - fit.eventsLen >= RETRAIN_MIN_NEW_EVENTS;
+    const poolChanged = fit.metadataKey !== "" && fit.metadataKey !== metadataKey;
+    const historyShrank = events.length < fit.eventsLen; // cleared/trimmed history
+    if (fit.tick === tick && !grewEnough && !poolChanged && !historyShrank) {
+      console.debug(
+        `[recs] throttling fit: ${events.length - fit.eventsLen} new events (< ${RETRAIN_MIN_NEW_EVENTS}), pool unchanged`,
+      );
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     console.debug(`[recs] training with ${events.length} events, ${metadata.length} metadata items…`);
-    getClient()
-      .fit(events, metadata)
+    getSharedClient()
+      .fit(events, metadata, { sessionGapMinutes: sessionGapMin })
       .then((m) => {
         if (cancelled) return;
+        fitStateRef.current = { eventsLen: events.length, metadataKey, tick };
         setModel(m);
         cacheModel(m);
         console.debug(`[recs] model ready: ${Object.keys(m.itemFactors).length} item factors, cached`);
@@ -98,13 +119,16 @@ export function useRecs(
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, metadata, tick, opts.enabled]);
+  }, [eventsKey, metadataKey, tick, opts.enabled, sessionGapMin]);
 
   const items = useMemo(() => {
     if (!model) return [];
-    return getClient().recommend(model, events, metadata, { n: 20, excludeAllTimeSeen: true });
+    // Over-fetch so callers can apply the soundtrack policy filter and still
+    // trim to a full mix. Artist-diversified so For You doesn't cluster.
+    const ranked = getSharedClient().recommend(model, events, metadata, { n: 60, excludeAllTimeSeen: true });
+    return diversifyRanked(ranked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, events, metadata]);
+  }, [model, eventsKey, metadataKey]);
 
   return { items, loading, model, retrain: () => setTick((t) => t + 1) };
 }
@@ -120,8 +144,4 @@ export function useRecsFromSongs(songs: import("@/api/subsonic").Song[], opts: {
     [songs],
   );
   return useRecs(events, metadata, opts);
-}
-
-export function clearRecsModel(): void {
-  localStorage.removeItem(MODEL_KEY);
 }

@@ -47,6 +47,7 @@ export function PlayerBar() {
   } = usePlayer();
   const [favorite, setFavorite] = useState(!!current?.starred);
   const seekRef = useRef<HTMLInputElement | null>(null);
+  const seekMiniRef = useRef<HTMLInputElement | null>(null);
   const timeRef = useRef<HTMLSpanElement | null>(null);
 
   // Drive the seek bar fill and the time label directly from the audio element
@@ -57,15 +58,14 @@ export function PlayerBar() {
     if (!current) return;
     let raf = 0;
     const paint = () => {
-      const el = seekRef.current;
-      const timer = timeRef.current;
       const t = Math.min(getPosition(), duration || 0);
-      if (el) {
+      for (const el of [seekRef.current, seekMiniRef.current]) {
+        if (!el) continue;
         const d = duration || 1;
         el.style.setProperty("--pct", d > 0 ? (t / d).toFixed(4) : "0");
         el.value = String(t);
       }
-      if (timer) timer.textContent = formatTime(t);
+      if (timeRef.current) timeRef.current.textContent = formatTime(t);
     };
     paint();
     const tick = () => {
@@ -91,7 +91,64 @@ export function PlayerBar() {
   };
 
   return (
-    <div className="relative z-30 grid h-20 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-t border-edge bg-card px-4 sm:px-6">
+    <>
+      {/* Mobile mini player: cover + title + play/next. Tap expands. */}
+      <div className="relative z-30 flex h-16 shrink-0 items-center gap-3 border-t border-edge bg-card px-3 md:hidden">
+        <input
+          ref={seekMiniRef}
+          type="range"
+          min={0}
+          max={duration || 1}
+          step="any"
+          defaultValue={0}
+          onChange={(e) => seek(Number(e.target.value))}
+          disabled={!current}
+          aria-label="Seek"
+          className="player-progress absolute inset-x-0 top-0 z-20 disabled:opacity-40"
+        />
+        <button
+          type="button"
+          aria-label="Expand player"
+          onClick={openNowPlaying}
+          className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
+        >
+          <Artwork
+            art={current?.coverArt}
+            alt={current?.title}
+            size={80}
+            className="h-11 w-11 shrink-0 rounded-md object-cover"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-strong">
+              {current?.title ?? "Nothing playing"}
+            </span>
+            <span className="block truncate text-xs text-mute">
+              {current?.artist ?? "Pick a song to get started"}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={playing ? "Pause" : "Play"}
+          disabled={!current}
+          onClick={toggle}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--text-strong)] text-[rgb(var(--surface))] transition active:bg-accent active:text-[var(--accent-ink)] disabled:opacity-40"
+        >
+          {playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
+        </button>
+        <button
+          type="button"
+          aria-label="Next"
+          disabled={!current}
+          onClick={next}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-mute transition hover:bg-hover hover:text-strong disabled:opacity-40"
+        >
+          <NextIcon size={22} />
+        </button>
+      </div>
+
+      {/* Desktop player */}
+      <div className="relative z-30 hidden h-20 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-t border-edge bg-card px-4 sm:px-6 md:grid">
       <input
         ref={seekRef}
         type="range"
@@ -260,6 +317,7 @@ export function PlayerBar() {
           )}
         </button>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

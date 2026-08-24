@@ -14,13 +14,22 @@ interface SongListProps {
   showAlbum?: boolean;
   showArtist?: boolean;
   showCover?: boolean;
+  /** Optional line rendered under the song title (e.g. recommendation reasons). */
+  subtitle?: (song: Song) => string | null;
 }
 
 function buildColumns(
   showCover: boolean,
   showArtist: boolean,
   showAlbum: boolean,
-): string {
+): { mobile: string; desktop: string } {
+  // Mobile drops the artist/album columns (spec: compact rows, no tables).
+  const mobileCols = ["2rem"];
+  if (showCover) mobileCols.push("2.5rem");
+  mobileCols.push("minmax(0, 1fr)");
+  mobileCols.push("3rem");
+  mobileCols.push("2rem");
+
   const cols = ["2rem"];
   if (showCover) cols.push("2.5rem");
   cols.push("minmax(0, 1fr)");
@@ -28,7 +37,7 @@ function buildColumns(
   if (showAlbum) cols.push("minmax(0, 0.7fr)");
   cols.push("3.25rem");
   cols.push("2rem");
-  return cols.join(" ");
+  return { mobile: mobileCols.join(" "), desktop: cols.join(" ") };
 }
 
 export function SongList({
@@ -36,6 +45,7 @@ export function SongList({
   showAlbum = false,
   showArtist = true,
   showCover = false,
+  subtitle,
 }: SongListProps) {
   const { client } = useApp();
   const { current, play, toggle } = usePlayer();
@@ -87,19 +97,23 @@ export function SongList({
 
   const columns = buildColumns(showCover, showArtist, showAlbum);
   const headerVisible = showArtist || showAlbum || showCover;
+  const gridStyle = {
+    "--cols-m": columns.mobile,
+    "--cols-d": columns.desktop,
+  } as React.CSSProperties;
 
   return (
     <div className="w-full">
       {headerVisible && (
         <div
-          className="grid items-center gap-3 border-b border-edge px-3 pb-2"
-          style={{ gridTemplateColumns: columns }}
+          className="song-grid items-center gap-3 border-b border-edge px-3 pb-2"
+          style={gridStyle}
         >
           <span />
           {showCover && <span />}
           <span className="label">Title</span>
-          {showArtist && <span className="label">Artist</span>}
-          {showAlbum && <span className="label">Album</span>}
+          {showArtist && <span className="label hidden md:block">Artist</span>}
+          {showAlbum && <span className="label hidden md:block">Album</span>}
           <span className="label text-right">Time</span>
           <span />
         </div>
@@ -117,10 +131,10 @@ export function SongList({
                 activeRef.current = song;
                 openContext(e);
               }}
-              className={`song-row group grid items-center gap-3 rounded-md px-3 py-2.5 text-sm transition hover:bg-hover ${
+              className={`song-grid song-row group items-center gap-3 rounded-md px-3 py-2.5 text-sm transition hover:bg-hover ${
                 isCurrent ? "bg-accent/[0.06]" : ""
               }`}
-              style={{ gridTemplateColumns: columns }}
+              style={gridStyle}
             >
               <div className="relative flex items-center justify-center">
                 {isCurrent ? (
@@ -158,20 +172,25 @@ export function SongList({
                       e.stopPropagation();
                       void toggleFavorite(song);
                     }}
-                    className={`icon-btn h-6 w-6 ${
-                      isFav ? "text-accent opacity-100" : "opacity-0 group-hover:opacity-100"
+                    className={`icon-btn h-7 w-7 ${
+                      isFav
+                        ? "text-accent opacity-100"
+                        : "text-mute opacity-60 md:opacity-0 md:group-hover:opacity-100"
                     }`}
                   >
                     {isFav ? <HeartIcon size={14} /> : <HeartOutlineIcon size={14} />}
                   </button>
                 </div>
+                {subtitle && subtitle(song) && (
+                  <div className="truncate text-xs text-mute">{subtitle(song)}</div>
+                )}
               </div>
 
               {showArtist && (
-                <span className="truncate text-mute">{song.artist}</span>
+                <span className="hidden truncate text-mute md:block">{song.artist}</span>
               )}
               {showAlbum && (
-                <span className="truncate text-mute">{song.album}</span>
+                <span className="hidden truncate text-mute md:block">{song.album}</span>
               )}
               <span className="text-right tabular-nums text-mute">
                 {formatTime(song.duration)}

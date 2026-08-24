@@ -85,7 +85,7 @@ export function HistoryView() {
 
   if (entries.length === 0) {
     return (
-      <div className="p-6 pb-10">
+      <div className="p-4 pb-10 sm:p-6">
         <h1 className="page-title">History</h1>
         <div className="mt-10">
           <EmptyState
@@ -98,7 +98,7 @@ export function HistoryView() {
   }
 
   return (
-    <div className="p-6 pb-10">
+    <div className="p-4 pb-10 sm:p-6">
       <div className="flex items-center justify-between">
         <h1 className="page-title">History</h1>
         <button

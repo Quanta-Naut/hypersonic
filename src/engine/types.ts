@@ -48,7 +48,16 @@ export interface RecRecommendation {
   title: string;
   artist: string;
   score: number;
-  breakdown: { als: number; cf: number; content: number; recency: number; popularity: number };
+  breakdown: {
+    als: number;
+    cf: number;
+    content: number;
+    recency: number;
+    popularity: number;
+    /** Query-time signals: recent-skip damping + time-of-day fit. */
+    session?: number;
+    context?: number;
+  };
 }
 
 export interface FitOptions {
@@ -68,6 +77,8 @@ export interface RecommendOptions {
   excludeAllTimeSeen?: boolean;
   /** Blend weights for the five signals (all 0..1, need not sum to 1). */
   weights?: { als: number; cf: number; content: number; recency: number; popularity: number };
+  /** Additional per-candidate filter (itemId) applied after recent-exclusion. */
+  filter?: (itemId: string) => boolean;
 }
 
 /** Worker message protocol. */
@@ -112,6 +123,6 @@ export const EVENT_WEIGHTS: Record<RecEventType, number> = {
   repeat_play: 2.0,
   favorite: 4.0,
   playlist_add: 3.0,
-  skip: -1.0,
+  skip: 0.25,
   full_listen: 1.5,
 };

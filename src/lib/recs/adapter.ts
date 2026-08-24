@@ -6,26 +6,98 @@
 
 import type { Album, Song } from "@/api/subsonic";
 import { loadHistory, type HistoryEntry } from "@/lib/history";
-import type { RecEvent, RecMetadata } from "./types";
+import type { RecEvent, RecMetadata } from "@/engine/types";
 
 /**
  * Turn local play history into engine events.
  *
- * Only tracks the user actually listened to (more than half their length) are
- * used for training — songs that were skipped early are excluded so they
- * don't bias recommendations.
+ * Tracks listened to >0.5 count as "play"; tracks skipped early (<0.3)
+ * count as "skip" with a mild low-confidence signal so the model learns
+ * what *not* to inflate. The 0.3–0.5 band is ambiguous (seek/partial) and
+ * is ignored to avoid noise.
  */
 export function historyToEvents(entries: HistoryEntry[] = loadHistory()): RecEvent[] {
-  return entries
-    .filter((e) => (e.listenFraction ?? 1) > 0.5)
-    .map((e) => ({
-      itemId: e.id,
-      eventType: "play" as const,
-      timestamp: e.playedAt,
-    }));
+  const out: RecEvent[] = [];
+  for (const e of entries) {
+    const frac = e.listenFraction ?? 1;
+    if (frac > 0.5) {
+      out.push({ itemId: e.id, eventType: "play", timestamp: e.playedAt });
+    } else if (frac < 0.3 && frac > 0.02) {
+      out.push({ itemId: e.id, eventType: "skip", timestamp: e.playedAt });
+    }
+  }
+  return out;
 }
 
-/** Build metadata for the engine from songs we already have in memory. */
+/**
+ * Detect soundtrack / score releases (Interstellar OST, game scores, …).
+ * Matched conservatively on genre tags and album naming so regular albums
+ * with words like "Song" or "Story" are never caught.
+ */
+export function isSoundtrackSong(s: { genre?: string; album?: string; albumArtist?: string }): boolean {
+  const genre = (s.genre ?? "").toLowerCase();
+  if (/\b(soundtracks?|scores?|ost)\b/.test(genre)) return true;
+  const album = (s.album ?? "").toLowerCase();
+  if (
+    /\b(ost|soundtracks?)\b/.test(album) ||
+    /\boriginal\s+(motion\s+picture\s+|film\s+|game\s+)?(soundtrack|score)\b/.test(album) ||
+    /\bmusic\s+from\s+and\s+inspired\s+by\b/.test(album)
+  ) {
+    return true;
+  }
+  const albumArtist = (s.albumArtist ?? "").toLowerCase();
+  return /\boriginal\s+(motion\s+picture\s+|film\s+)?soundtrack\b/.test(albumArtist);
+}
+
+/**
+ * Soundtrack recommendation rule:
+ *
+ * 1. Soundtracks NEVER surface in recommendations on their own — no matter
+ *    how often they're played.
+ * 2. The ONLY time they're recommended is right after playing one: then the
+ *    next SOUNDTRACK_REC_COUNT recommendations are soundtracks too.
+ */
+export const SOUNDTRACK_REC_COUNT = 10;
+
+/**
+ * True while the most recent real play (>half listened, still-playing tracks
+ * have no fraction yet) is a soundtrack — the "just played a soundtrack"
+ * window during which the next SOUNDTRACK_REC_COUNT recommendations must be
+ * soundtracks.
+ */
+export function soundtrackSessionActive(entries: HistoryEntry[] = loadHistory()): boolean {
+  for (const e of entries) {
+    if ((e.listenFraction ?? 1) > 0.5) {
+      return isSoundtrackSong({ album: e.album });
+    }
+  }
+  return false;
+}
+
+/**
+ * Apply the soundtrack rule to any ranked song list.
+ *
+ * - No soundtrack session → every soundtrack is removed, rank order kept.
+ * - Session active → up to SOUNDTRACK_REC_COUNT soundtracks are promoted to
+ *   the front (in engine rank order), everything non-soundtrack follows.
+ */
+export function applySoundtrackPolicy<T extends { album?: string; genre?: string; albumArtist?: string }>(
+  songs: T[],
+  entries: HistoryEntry[] = loadHistory(),
+): T[] {
+  const soundtracks: T[] = [];
+  const rest: T[] = [];
+  for (const s of songs) {
+    if (isSoundtrackSong(s)) soundtracks.push(s);
+    else rest.push(s);
+  }
+  if (!soundtrackSessionActive(entries)) return rest;
+  return [...soundtracks.slice(0, SOUNDTRACK_REC_COUNT), ...rest];
+}
+
+/** Build metadata for the engine from songs we already have in memory.
+ *  Everything is included — exposure of soundtracks is governed downstream
+ *  by applySoundtrackPolicy, not by hiding data from the model. */
 export function songsToMetadata(songs: Song[]): RecMetadata[] {
   return songs
     .filter((s) => typeof s.id === "string")
@@ -89,7 +161,8 @@ export function enrichHistory(entries: HistoryEntry[] | undefined, songs: Song[]
   const list = entries ?? loadHistory();
   const events = historyToEvents(list);
 
-  // Every known song is a candidate.
+  // Every known song is a candidate (the soundtrack rule is applied later,
+  // when ranked lists are turned into playable mixes — see applySoundtrackPolicy).
   const metadata = songsToMetadata(songs);
   const seen = new Set(metadata.map((m) => m.itemId));
 

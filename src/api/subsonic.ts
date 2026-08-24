@@ -177,6 +177,10 @@ export class SubsonicClient {
       res = await fetch(this.url(method, extra), {
         credentials: "omit",
         headers: { Accept: "application/json" },
+        // Every /rest request shares the same auth params, so the URL is
+        // identical across calls. Never let the browser serve a cached
+        // (possibly failed/stale) response for these — always hit the server.
+        cache: "no-store",
       });
     } catch (err) {
       throw wrap(
@@ -431,7 +435,10 @@ export class SubsonicClient {
 
   /** URL to play a song (media elements don't need CORS). */
   streamUrl(songId: string): string {
-    return this.resourceUrl("stream", { id: songId });
+    // A unique `_` param busts the browser's HTTP cache: the audio element
+    // uses the full URL as its cache key, so a previously-cached (or failed)
+    // response for this track is never replayed.
+    return this.resourceUrl("stream", { id: songId, _: String(Date.now()) });
   }
 
   /** URL for cover art. Pass `size` to scale (pixels). */

@@ -205,7 +205,7 @@ export function PlaylistView({ id }: { id: string }) {
   if (error || !data) return <ErrorView message={error?.message} onRetry={retry} />;
 
   return (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
       <div className="flex flex-col gap-2">
         <div className="label">Playlist</div>
         <h1 className="font-display text-3xl leading-tight tracking-tight text-strong sm:text-4xl">

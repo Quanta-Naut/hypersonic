@@ -14,7 +14,7 @@ export function ArtistsView({ embedded = false }: { embedded?: boolean }) {
   if (error || !data) return <ErrorView message={error?.message} onRetry={retry} />;
 
   return (
-    <div className={embedded ? "" : "p-6"}>
+    <div className={embedded ? "" : "p-4 sm:p-6"}>
       {!embedded && <h1 className="page-title">Artists</h1>}
 
       <div className={`grid grid-cols-1 gap-x-8 gap-y-8 md:grid-cols-2 ${embedded ? "mt-0" : "mt-6"}`}>

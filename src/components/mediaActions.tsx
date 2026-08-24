@@ -12,8 +12,10 @@ import {
   ShuffleIcon,
   DiscIcon,
   UsersIcon,
+  SparklesIcon,
 } from "@/components/icons";
 import type { MenuEntry } from "@/components/Menu";
+import { useSimilarSongs } from "@/lib/recs/useSimilar";
 import { useApp } from "@/state/AppContext";
 import { usePlayer } from "@/state/PlayerContext";
 import { usePlaylistPicker } from "@/state/PlaylistPickerContext";
@@ -32,6 +34,7 @@ export function useMediaActions() {
   const { toast } = useToast();
   const picker = usePlaylistPicker();
   const { openNowPlaying, openTrackInfo } = usePlayerUi();
+  const { playSimilar } = useSimilarSongs();
 
   const goAlbum = useCallback(
     (id?: string) => {
@@ -157,6 +160,12 @@ export function useMediaActions() {
         },
         { separator: true },
         {
+          label: "More like this",
+          icon: <SparklesIcon size={15} />,
+          onClick: () => void playSimilar(song),
+        },
+        { separator: true },
+        {
           label: "Add to playlist",
           icon: <PlusIcon size={15} />,
           onClick: () => picker.open([song]),
@@ -200,7 +209,7 @@ export function useMediaActions() {
         },
       ];
     },
-    [client, play, playNext, addToQueue, picker, openNowPlaying, openTrackInfo, goAlbum, goArtist, toast],
+    [client, play, playNext, addToQueue, picker, openNowPlaying, openTrackInfo, goAlbum, goArtist, playSimilar, toast],
   );
 
   const albumEntries = useCallback(
