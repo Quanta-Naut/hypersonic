@@ -136,14 +136,21 @@ export function SongList({
               }`}
               style={gridStyle}
             >
-              <div className="relative flex items-center justify-center">
+              <div className="relative flex items-center justify-center font-display text-xs tabular-nums text-mute">
                 {isCurrent ? (
-                  <PlayIcon size={15} className="text-accent" />
+                  <PlayIcon size={14} className="text-accent" />
                 ) : (
-                  <PlayIcon
-                    size={15}
-                    className="text-accent opacity-0 group-hover:opacity-100"
-                  />
+                  <>
+                    <span className="group-hover:hidden">
+                      {song.track != null
+                        ? String(song.track).padStart(2, "0")
+                        : String(i + 1).padStart(2, "0")}
+                    </span>
+                    <PlayIcon
+                      size={14}
+                      className="hidden text-strong group-hover:block"
+                    />
+                  </>
                 )}
               </div>
 
@@ -175,7 +182,7 @@ export function SongList({
                     className={`icon-btn h-7 w-7 ${
                       isFav
                         ? "text-accent opacity-100"
-                        : "text-mute opacity-60 md:opacity-0 md:group-hover:opacity-100"
+                        : "text-mute opacity-0 group-hover:opacity-100"
                     }`}
                   >
                     {isFav ? <HeartIcon size={14} /> : <HeartOutlineIcon size={14} />}

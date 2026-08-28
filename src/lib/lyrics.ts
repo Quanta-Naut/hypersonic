@@ -100,16 +100,29 @@ async function resolveLyricsInner(
   client: LyricsClient | null | undefined,
   song: Song,
 ): Promise<Lyrics | null> {
-  const server = await client?.getLyrics(song.artist, song.title);
-  return server && normalizeLyrics(server)
-    ? server
-    : fetchExternalLyrics(song.artist, song.title, song.album, song.duration);
+  // Always query fast, synchronized external providers (LRCLIB, lyrics.ovh) first.
+  const external = await fetchExternalLyrics(
+    song.artist,
+    song.title,
+    song.album,
+    song.duration,
+  );
+  if (external && normalizeLyrics(external)) return external;
+
+  // Fallback to Navidrome / server embedded lyrics if external sources miss.
+  try {
+    const server = await client?.getLyrics(song.artist, song.title);
+    if (server && normalizeLyrics(server)) return server;
+  } catch {
+    // Ignore server error
+  }
+  return null;
 }
 
 /**
- * Resolve lyrics for a song: embedded server lyrics when they parse to real
- * content, otherwise external providers. Results are cached per song and
- * concurrent callers share a single in-flight request.
+ * Resolve lyrics for a song: primary external providers (synced LRCLIB, etc.)
+ * first, falling back to embedded server lyrics. Results are cached per song
+ * and concurrent callers share a single in-flight request.
  */
 export function resolveLyrics(
   client: LyricsClient | null | undefined,

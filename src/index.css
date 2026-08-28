@@ -412,10 +412,12 @@ main {
  * this media query switches between them.
  */
 .song-grid {
+  display: grid;
   grid-template-columns: var(--cols-m, none);
 }
 @media (min-width: 768px) {
   .song-grid {
+    display: grid;
     grid-template-columns: var(--cols-d, none);
   }
 }

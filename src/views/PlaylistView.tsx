@@ -263,92 +263,148 @@ export function PlaylistView({ id }: { id: string }) {
             This playlist is empty. Add songs from any track's menu.
           </p>
         )}
-        {songs.map((s, i) => {
-          const entries = songMenu.songEntries(s, {
-            starred: !!s.starred,
-            onToggleFavorite: (song) => void toggleFavorite(song),
-          });
-          return (
-            <div
-              key={s.id}
-              onContextMenu={(e) => {
-                setTarget({ song: s, index: i });
-                cm.open({ clientX: e.clientX, clientY: e.clientY });
-              }}
-              className="group grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-edge py-2 pr-2 transition last:border-0 hover:bg-hover"
-            >
-              <div className="flex flex-col items-center gap-0.5">
-                <button
-                  type="button"
-                  aria-label="Move up"
-                  onClick={() => move(i, -1)}
-                  className="flex h-5 w-5 items-center justify-center rounded text-mute opacity-0 transition hover:text-strong group-hover:opacity-100"
-                >
-                  <ChevronUpIcon size={14} />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Move down"
-                  onClick={() => move(i, 1)}
-                  className="flex h-5 w-5 items-center justify-center rounded text-mute opacity-0 transition hover:text-strong group-hover:opacity-100"
-                >
-                  <ChevronDownIcon size={14} />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className="flex min-w-0 items-center gap-3 text-left"
-                onClick={() => play([s])}
-              >
-                <div className="relative shrink-0">
-                  <Artwork
-                    art={s.coverArt}
-                    alt=""
-                    size={96}
-                    className="h-10 w-10 rounded object-cover"
-                  />
-                  <span className="absolute inset-0 flex items-center justify-center rounded bg-black/40 text-strong opacity-0 transition group-hover:opacity-100">
-                    <PlayIcon size={14} />
-                  </span>
-                </div>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-strong">{s.title}</div>
-                  <div className="truncate text-xs text-mute">
-                    {s.artist}
-                    {s.album ? ` · ${s.album}` : ""}
-                  </div>
-                </div>
-              </button>
-
-              <div className="flex items-center gap-2">
-                <span className="text-xs tabular-nums text-mute">
-                  {formatTime(s.duration)}
-                </span>
-                {s.starred ? (
-                  <HeartIcon size={15} className="text-accent" />
-                ) : (
-                  <HeartOutlineIcon size={15} className="text-mute" />
-                )}
-                <Menu
-                  label={`Actions for ${s.title}`}
-                  entries={[
-                    ...entries,
-                    { separator: true },
-                    {
-                      label: "Remove from playlist",
-                      icon: <TrashIcon size={15} />,
-                      danger: true,
-                      onClick: () => void remove(i),
-                    },
-                  ]}
-                >
-                  <MoreVerticalIcon size={16} />
-                </Menu>
-              </div>
+        {songs.length > 0 && (
+          <div className="w-full">
+            <div className="grid grid-cols-[2.5rem_2.5rem_minmax(0,1fr)_3.25rem_2rem] items-center gap-3 border-b border-edge px-3 pb-2 md:grid-cols-[2.5rem_2.5rem_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_3.25rem_2rem]">
+              <span className="label text-center">#</span>
+              <span />
+              <span className="label">Title</span>
+              <span className="label hidden md:block">Artist</span>
+              <span className="label hidden md:block">Album</span>
+              <span className="label text-right">Time</span>
+              <span />
             </div>
-          );
-        })}
+
+            <div>
+              {songs.map((s, i) => {
+                const entries = songMenu.songEntries(s, {
+                  starred: !!s.starred,
+                  onToggleFavorite: (song) => void toggleFavorite(song),
+                });
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => play(songs, i)}
+                    onContextMenu={(e) => {
+                      setTarget({ song: s, index: i });
+                      cm.open({ clientX: e.clientX, clientY: e.clientY });
+                    }}
+                    className="group grid grid-cols-[2.5rem_2.5rem_minmax(0,1fr)_3.25rem_2rem] items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-hover md:grid-cols-[2.5rem_2.5rem_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_3.25rem_2rem]"
+                  >
+                    <div className="relative flex items-center justify-center font-display text-xs tabular-nums text-mute">
+                      <span className="group-hover:hidden">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      <div
+                        className="hidden items-center gap-0.5 group-hover:flex"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          aria-label="Move up"
+                          onClick={() => move(i, -1)}
+                          disabled={i === 0}
+                          className="flex h-5 w-4 items-center justify-center rounded text-mute hover:text-strong disabled:opacity-20"
+                        >
+                          <ChevronUpIcon size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Move down"
+                          onClick={() => move(i, 1)}
+                          disabled={i === songs.length - 1}
+                          className="flex h-5 w-4 items-center justify-center rounded text-mute hover:text-strong disabled:opacity-20"
+                        >
+                          <ChevronDownIcon size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <Artwork
+                      art={s.coverArt}
+                      alt=""
+                      size={48}
+                      className="h-9 w-9 shrink-0 rounded object-cover"
+                    />
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-strong">
+                          {s.title}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={s.starred ? "Remove from favorites" : "Add to favorites"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleFavorite(s);
+                          }}
+                          className={`icon-btn h-7 w-7 ${
+                            s.starred
+                              ? "text-accent opacity-100"
+                              : "text-mute opacity-0 group-hover:opacity-100"
+                          }`}
+                        >
+                          {s.starred ? (
+                            <HeartIcon size={14} />
+                          ) : (
+                            <HeartOutlineIcon size={14} />
+                          )}
+                        </button>
+                      </div>
+                      <div className="truncate text-xs text-mute md:hidden">
+                        {s.artist}
+                        {s.album ? ` · ${s.album}` : ""}
+                      </div>
+                    </div>
+
+                    <span className="hidden truncate text-mute md:block">
+                      {s.artist}
+                    </span>
+                    <span className="hidden truncate text-mute md:block">
+                      {s.album}
+                    </span>
+
+                    <span className="text-right text-xs tabular-nums text-mute">
+                      {formatTime(s.duration)}
+                    </span>
+
+                    <div
+                      className="flex items-center justify-end"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Menu
+                        label={`Actions for ${s.title}`}
+                        entries={[
+                          ...entries,
+                          { separator: true },
+                          {
+                            label: "Move up",
+                            icon: <ChevronUpIcon size={15} />,
+                            onClick: () => move(i, -1),
+                          },
+                          {
+                            label: "Move down",
+                            icon: <ChevronDownIcon size={15} />,
+                            onClick: () => move(i, 1),
+                          },
+                          {
+                            label: "Remove from playlist",
+                            icon: <TrashIcon size={15} />,
+                            danger: true,
+                            onClick: () => void remove(i),
+                          },
+                        ]}
+                      >
+                        <MoreVerticalIcon size={17} />
+                      </Menu>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {cm.menu}
       </div>
 
